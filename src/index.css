@@ -1,0 +1,275 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #020617;
+    color: #f1f5f9;
+    font-family: var(--font-sans);
+  }
+}
+
+/* Custom React Flow dark theme overrides */
+.react-flow__controls {
+  background: rgba(15, 23, 42, 0.92) !important;
+  border: 1px solid rgba(51, 65, 85, 0.8) !important;
+  border-radius: 0.75rem !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5) !important;
+  overflow: hidden;
+  backdrop-filter: blur(12px);
+}
+
+.react-flow__controls-button {
+  background: transparent !important;
+  border-bottom: 1px solid rgba(51, 65, 85, 0.6) !important;
+  color: #cbd5e1 !important;
+  fill: #cbd5e1 !important;
+  width: 32px !important;
+  height: 32px !important;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.react-flow__controls-button:last-child {
+  border-bottom: none !important;
+}
+
+.react-flow__controls-button:hover {
+  background: rgba(34, 211, 238, 0.14) !important;
+  color: #22d3ee !important;
+  fill: #22d3ee !important;
+}
+
+.react-flow__minimap {
+  background: rgba(15, 23, 42, 0.92) !important;
+  border: 1px solid rgba(51, 65, 85, 0.8) !important;
+  border-radius: 0.75rem !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5) !important;
+  overflow: hidden;
+  backdrop-filter: blur(12px);
+}
+
+.react-flow__attribution {
+  display: none !important;
+}
+
+.react-flow__edge-textbg {
+  fill: #0f172a;
+}
+
+.react-flow__edge-text {
+  fill: #94a3b8;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+/* Subtle custom scrollbars for drawer and script blocks */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.4);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(71, 85, 105, 0.7);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.9);
+}
+
+/* ============================================================================
+   Audit / Print Export Mode (temporarily toggled during html-to-image capture)
+   ============================================================================ */
+.export-print-mode,
+.export-print-mode * {
+  transition: none !important;
+  animation: none !important;
+}
+
+.export-print-mode,
+.export-print-mode .react-flow {
+  background-color: #ffffff !important;
+}
+
+.export-print-mode .nmap-host-card {
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08) !important;
+  backdrop-filter: none !important;
+}
+
+.export-print-mode .nmap-host-card .nmap-card-divider {
+  border-color: #e2e8f0 !important;
+}
+
+.export-print-mode .nmap-host-card .nmap-primary-text {
+  color: #0f172a !important;
+}
+
+.export-print-mode .nmap-host-card .nmap-secondary-text {
+  color: #475569 !important;
+}
+
+.export-print-mode .nmap-host-card .nmap-muted-text {
+  color: #64748b !important;
+}
+
+.export-print-mode .nmap-host-card .nmap-port-pill {
+  background-color: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+.export-print-mode .nmap-host-card .nmap-port-pill span {
+  color: #475569 !important;
+}
+
+.export-print-mode .nmap-host-card .nmap-more-ports {
+  color: #0369a1 !important;
+}
+
+.export-print-mode .nmap-host-card .nmap-open-badge {
+  background-color: #ecfdf5 !important;
+  border-color: #6ee7b7 !important;
+  color: #047857 !important;
+}
+
+.export-print-mode .nmap-host-card .nmap-open-badge-empty {
+  background-color: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #475569 !important;
+}
+
+.export-print-mode .nmap-device-icon[data-device='router'] {
+  background-color: #ecfeff !important;
+  border-color: #67e8f9 !important;
+  color: #0e7490 !important;
+}
+
+.export-print-mode .nmap-device-icon[data-device='linux'] {
+  background-color: #ecfdf5 !important;
+  border-color: #6ee7b7 !important;
+  color: #047857 !important;
+}
+
+.export-print-mode .nmap-device-icon[data-device='windows'] {
+  background-color: #f0f9ff !important;
+  border-color: #7dd3fc !important;
+  color: #0369a1 !important;
+}
+
+.export-print-mode .nmap-device-icon[data-device='iot'] {
+  background-color: #fffbeb !important;
+  border-color: #fcd34d !important;
+  color: #b45309 !important;
+}
+
+.export-print-mode .nmap-device-icon[data-device='unknown'] {
+  background-color: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #475569 !important;
+}
+
+.export-print-mode .nmap-subnet-card {
+  background-color: #f0f9ff !important;
+  border-color: #0284c7 !important;
+  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.12) !important;
+  backdrop-filter: none !important;
+}
+
+.export-print-mode .nmap-subnet-card .nmap-subnet-icon {
+  background-color: #e0f2fe !important;
+  border-color: #7dd3fc !important;
+  color: #0369a1 !important;
+}
+
+.export-print-mode .nmap-subnet-card .nmap-subnet-kicker {
+  color: #0369a1 !important;
+}
+
+.export-print-mode .nmap-subnet-card .nmap-primary-text {
+  color: #0f172a !important;
+}
+
+.export-print-mode .nmap-subnet-card .nmap-card-divider {
+  border-color: #bae6fd !important;
+}
+
+.export-print-mode .nmap-subnet-card .nmap-secondary-text {
+  color: #334155 !important;
+}
+
+.export-print-mode .nmap-subnet-card .nmap-stat-emerald {
+  color: #047857 !important;
+}
+
+.export-print-mode .nmap-hop-card {
+  background-color: #f8fafc !important;
+  border-color: #64748b !important;
+  backdrop-filter: none !important;
+}
+
+.export-print-mode .nmap-hop-card .nmap-hop-icon {
+  background-color: #e2e8f0 !important;
+  border-color: #94a3b8 !important;
+  color: #0369a1 !important;
+}
+
+.export-print-mode .nmap-hop-card .nmap-primary-text {
+  color: #0f172a !important;
+}
+
+.export-print-mode .nmap-hop-card .nmap-secondary-text {
+  color: #475569 !important;
+}
+
+.export-print-mode .nmap-hop-card .nmap-rtt-text {
+  color: #0369a1 !important;
+}
+
+.export-print-mode .react-flow__handle {
+  background-color: #0284c7 !important;
+  border-color: #ffffff !important;
+}
+
+.export-print-mode .react-flow__edge-path {
+  stroke: #334155 !important;
+  stroke-width: 2 !important;
+}
+
+.export-print-mode .react-flow__edge.animated .react-flow__edge-path {
+  stroke: #0284c7 !important;
+  stroke-width: 2.25 !important;
+}
+
+.export-print-mode .react-flow__edges marker path {
+  fill: #334155 !important;
+  stroke: #334155 !important;
+}
+
+.export-print-mode .react-flow__edge-textbg {
+  fill: #f0f9ff !important;
+  stroke: #7dd3fc !important;
+  stroke-width: 1px !important;
+}
+
+.export-print-mode .react-flow__edge-text {
+  fill: #0f172a !important;
+  font-weight: 600 !important;
+}
