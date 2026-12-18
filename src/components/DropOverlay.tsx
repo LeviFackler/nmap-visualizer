@@ -26,11 +26,16 @@ export function DragDropOverlay({ visible }: DropOverlayProps) {
 interface EmptyStateProps {
   onFileSelected: (file: File) => void;
   onLoadSample: () => void;
+  onLoadEnterpriseSample: () => void;
 }
 
 const EXAMPLE_CMD = 'nmap -sS -sV -O -sC --traceroute -oX scan.xml 192.168.1.0/24';
 
-export function EmptyCanvasState({ onFileSelected, onLoadSample }: EmptyStateProps) {
+export function EmptyCanvasState({
+  onFileSelected,
+  onLoadSample,
+  onLoadEnterpriseSample,
+}: EmptyStateProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
 
@@ -105,14 +110,23 @@ export function EmptyCanvasState({ onFileSelected, onLoadSample }: EmptyStatePro
             <span>100% client-side — scan files never leave your browser</span>
           </div>
 
-          <button
-            type="button"
-            onClick={onLoadSample}
-            className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-cyan-500/50 bg-cyan-500/20 px-4 py-2 text-xs font-semibold text-cyan-100 transition-colors hover:bg-cyan-500/30 cursor-pointer"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
-            <span>Load Sample Scan</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onLoadSample}
+              className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-cyan-500/50 bg-cyan-500/20 px-3.5 py-2 text-xs font-semibold text-cyan-100 transition-colors hover:bg-cyan-500/30 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
+              <span>Load Sample Scan</span>
+            </button>
+            <button
+              type="button"
+              onClick={onLoadEnterpriseSample}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25 cursor-pointer"
+            >
+              <span>64-Host Subnet</span>
+            </button>
+          </div>
         </div>
 
         {/* Example CLI command */}

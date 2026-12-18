@@ -1,15 +1,20 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  ChevronDown,
   GitFork,
+  Layers,
+  LayoutGrid,
   Orbit,
   Radar,
+  Rows3,
   Search,
   Sparkles,
   Upload,
   X,
 } from 'lucide-react';
-import type { LayoutMode } from '../utils/graphLayout';
+import type { DensityMode, LayoutMode } from '../utils/graphLayout';
+import type { GroupingMode } from '../utils/hostClassifier';
 import type { ExportTheme } from '../utils/exportReport';
 import { ExportMenu } from './ExportMenu';
 
@@ -18,8 +23,13 @@ interface TopToolbarProps {
   onSearchChange: (q: string) => void;
   layoutMode: LayoutMode;
   onLayoutChange: (mode: LayoutMode) => void;
+  groupingMode: GroupingMode;
+  onGroupingChange: (mode: GroupingMode) => void;
+  densityMode: DensityMode;
+  onDensityChange: (mode: DensityMode) => void;
   onFileSelected: (file: File) => void;
   onLoadSample: () => void;
+  onLoadEnterpriseSample: () => void;
   hostsUp: number;
   totalOpenPorts: number;
   matchingHostCount: number;
@@ -37,8 +47,13 @@ export function TopToolbar({
   onSearchChange,
   layoutMode,
   onLayoutChange,
+  groupingMode,
+  onGroupingChange,
+  densityMode,
+  onDensityChange,
   onFileSelected,
   onLoadSample,
+  onLoadEnterpriseSample,
   hostsUp,
   totalOpenPorts,
   matchingHostCount,
@@ -51,6 +66,26 @@ export function TopToolbar({
   onExportPdf,
 }: TopToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const sampleMenuRef = useRef<HTMLDivElement>(null);
+  const [sampleMenuOpen, setSampleMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!sampleMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (sampleMenuRef.current && !sampleMenuRef.current.contains(e.target as Node)) {
+        setSampleMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSampleMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [sampleMenuOpen]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -73,7 +108,7 @@ export function TopToolbar({
               NetMap <span className="font-mono text-xs font-normal text-cyan-400">// XML</span>
             </h1>
             <p
-              className="hidden max-w-[170px] truncate text-[11px] text-slate-400 xl:block"
+              className="hidden max-w-[165px] truncate text-[11px] text-slate-400 2xl:block"
               title={scanLabel ?? 'Nmap Topology Visualizer'}
             >
               {scanLabel ? scanLabel : 'Nmap Topology Visualizer'}
@@ -103,7 +138,7 @@ export function TopToolbar({
       </div>
 
       {/* Center: Live Search Bar */}
-      <div className="relative order-3 w-full sm:order-none sm:min-w-[210px] sm:flex-1 sm:max-w-md">
+      <div className="relative order-3 w-full sm:order-none sm:min-w-[190px] sm:flex-1 sm:max-w-sm">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
         <input
           type="text"
@@ -112,7 +147,7 @@ export function TopToolbar({
           disabled={!hasScan}
           placeholder={
             hasScan
-              ? 'Filter by IP, hostname, port (443), or service (ssh)...'
+              ? 'Filter IP, host, port (443), or service...'
               : 'Load an Nmap XML scan to filter hosts...'
           }
           aria-label="Search hosts by IP, hostname, port, or service"
@@ -135,54 +170,120 @@ export function TopToolbar({
         )}
       </div>
 
-      {/* Right: Layout Toggle + Upload + Load Sample */}
-      <div className="flex items-center gap-2 shrink-0">
+      {/* Right: Group By + Density + Layout + Export + Upload + Load Sample */}
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
         {hasScan && (
-          <div
-            className="flex items-center rounded-lg border border-slate-800 bg-slate-900/90 p-0.5"
-            role="group"
-            aria-label="Graph layout mode"
-          >
-            <button
-              type="button"
-              onClick={() => onLayoutChange('hierarchical')}
-              className={[
-                'flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
-                layoutMode === 'hierarchical'
-                  ? 'bg-cyan-500/20 text-cyan-300 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200',
-              ].join(' ')}
-              title="Hierarchical (Dagre) Layout"
-            >
-              <GitFork className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Hierarchical</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onLayoutChange('radial')}
-              className={[
-                'flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
-                layoutMode === 'radial'
-                  ? 'bg-cyan-500/20 text-cyan-300 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200',
-              ].join(' ')}
-              title="Radial Layout"
-            >
-              <Orbit className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Radial</span>
-            </button>
-          </div>
-        )}
+          <>
+            {/* Group By Selector */}
+            <div className="flex h-9 items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/90 px-2.5">
+              <Layers className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+              <label
+                htmlFor="group-by-select"
+                className="hidden text-[11px] font-medium text-slate-400 xl:inline"
+              >
+                Group:
+              </label>
+              <select
+                id="group-by-select"
+                aria-label="Group By"
+                value={groupingMode}
+                onChange={(e) => onGroupingChange(e.target.value as GroupingMode)}
+                className="bg-transparent text-xs font-medium text-slate-100 focus:outline-none cursor-pointer pr-1"
+              >
+                <option value="role" className="bg-slate-900 text-slate-100">
+                  Device Role
+                </option>
+                <option value="os" className="bg-slate-900 text-slate-100">
+                  OS Family
+                </option>
+                <option value="flat" className="bg-slate-900 text-slate-100">
+                  Flat Subnet
+                </option>
+              </select>
+            </div>
 
-        {hasScan && (
-          <ExportMenu
-            disabled={!hasScan}
-            isExporting={isExporting}
-            exportTheme={exportTheme}
-            onExportThemeChange={onExportThemeChange}
-            onExportPng={onExportPng}
-            onExportPdf={onExportPdf}
-          />
+            {/* Density Toggle (Detailed vs Compact) */}
+            <div
+              className="flex items-center rounded-lg border border-slate-800 bg-slate-900/90 p-0.5"
+              role="group"
+              aria-label="Node density mode"
+            >
+              <button
+                type="button"
+                onClick={() => onDensityChange('detailed')}
+                className={[
+                  'flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition-colors cursor-pointer',
+                  densityMode === 'detailed'
+                    ? 'bg-cyan-500/20 text-cyan-300 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200',
+                ].join(' ')}
+                title="Detailed Host Cards"
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">Detailed</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onDensityChange('compact')}
+                className={[
+                  'flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition-colors cursor-pointer',
+                  densityMode === 'compact'
+                    ? 'bg-cyan-500/20 text-cyan-300 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200',
+                ].join(' ')}
+                title="Compact Host Pills (Auto-enabled >25 hosts)"
+              >
+                <Rows3 className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">Compact</span>
+              </button>
+            </div>
+
+            {/* Layout Toggle (Hierarchical vs Radial) */}
+            <div
+              className="flex items-center rounded-lg border border-slate-800 bg-slate-900/90 p-0.5"
+              role="group"
+              aria-label="Graph layout mode"
+            >
+              <button
+                type="button"
+                onClick={() => onLayoutChange('hierarchical')}
+                className={[
+                  'flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition-colors cursor-pointer',
+                  layoutMode === 'hierarchical'
+                    ? 'bg-cyan-500/20 text-cyan-300 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200',
+                ].join(' ')}
+                title="Hierarchical Layout"
+              >
+                <GitFork className="h-3.5 w-3.5" />
+                <span className="hidden 2xl:inline">Hierarchical</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onLayoutChange('radial')}
+                className={[
+                  'flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition-colors cursor-pointer',
+                  layoutMode === 'radial'
+                    ? 'bg-cyan-500/20 text-cyan-300 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200',
+                ].join(' ')}
+                title="Radial Layout"
+              >
+                <Orbit className="h-3.5 w-3.5" />
+                <span className="hidden 2xl:inline">Radial</span>
+              </button>
+            </div>
+
+            {/* Export Menu */}
+            <ExportMenu
+              disabled={!hasScan}
+              isExporting={isExporting}
+              exportTheme={exportTheme}
+              onExportThemeChange={onExportThemeChange}
+              onExportPng={onExportPng}
+              onExportPdf={onExportPdf}
+            />
+          </>
         )}
 
         <input
@@ -202,14 +303,66 @@ export function TopToolbar({
           <span>Upload XML</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onLoadSample}
-          className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 text-xs font-semibold text-cyan-200 transition-colors hover:bg-cyan-500/25 hover:text-white cursor-pointer"
-        >
-          <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
-          <span>Load Sample Scan</span>
-        </button>
+        {/* Split Sample Scan Button */}
+        <div ref={sampleMenuRef} className="relative flex items-center">
+          <button
+            type="button"
+            onClick={onLoadSample}
+            className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-l-lg border border-cyan-500/40 bg-cyan-500/15 px-3 text-xs font-semibold text-cyan-200 transition-colors hover:bg-cyan-500/25 hover:text-white cursor-pointer"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
+            <span>Load Sample Scan</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSampleMenuOpen((o) => !o)}
+            aria-label="Choose sample scan size"
+            aria-expanded={sampleMenuOpen}
+            className="flex h-9 items-center justify-center rounded-r-lg border border-l-0 border-cyan-500/40 bg-cyan-500/15 px-2 text-cyan-300 transition-colors hover:bg-cyan-500/25 hover:text-white cursor-pointer"
+          >
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
+
+          {sampleMenuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 top-full mt-2 w-60 rounded-xl border border-slate-700/90 bg-slate-900/98 p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl z-50"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setSampleMenuOpen(false);
+                  onLoadSample();
+                }}
+                className="flex w-full flex-col rounded-lg px-2.5 py-2 text-left hover:bg-slate-800/80 cursor-pointer"
+              >
+                <span className="text-xs font-semibold text-slate-100">
+                  Lab Subnet Sample (5 Hosts)
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Router, Linux, Windows DC, IoT + DMZ trace
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setSampleMenuOpen(false);
+                  onLoadEnterpriseSample();
+                }}
+                className="flex w-full flex-col rounded-lg px-2.5 py-2 text-left hover:bg-slate-800/80 cursor-pointer"
+              >
+                <span className="text-xs font-semibold text-emerald-300">
+                  Enterprise Subnet (64 Hosts)
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Auto-compact grouped grid for audit PDF
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );

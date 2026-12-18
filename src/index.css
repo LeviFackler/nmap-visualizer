@@ -273,3 +273,101 @@
   fill: #0f172a !important;
   font-weight: 600 !important;
 }
+
+/* Grouped container & compact pill styles in Audit / Print Mode */
+.export-print-mode .nmap-group-card {
+  background: #f8fafc !important;
+  background-color: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06) !important;
+  backdrop-filter: none !important;
+}
+
+.export-print-mode .nmap-group-card[data-category='infrastructure'],
+.export-print-mode .nmap-group-card[data-category='network_os'] {
+  border-color: #67e8f9 !important;
+}
+
+.export-print-mode .nmap-group-card[data-category='servers'],
+.export-print-mode .nmap-group-card[data-category='linux_unix'] {
+  border-color: #6ee7b7 !important;
+}
+
+.export-print-mode .nmap-group-card[data-category='workstations'],
+.export-print-mode .nmap-group-card[data-category='windows'] {
+  border-color: #7dd3fc !important;
+}
+
+.export-print-mode .nmap-group-card[data-category='printers_iot'] {
+  border-color: #fcd34d !important;
+}
+
+.export-print-mode .nmap-group-card[data-category='macos'] {
+  border-color: #c4b5fd !important;
+}
+
+.export-print-mode .nmap-group-header {
+  background-color: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+}
+
+.export-print-mode .nmap-group-header[data-category='infrastructure'],
+.export-print-mode .nmap-group-header[data-category='network_os'] {
+  background-color: #ecfeff !important;
+  border-color: #a5f3fc !important;
+  color: #0e7490 !important;
+}
+
+.export-print-mode .nmap-group-header[data-category='servers'],
+.export-print-mode .nmap-group-header[data-category='linux_unix'] {
+  background-color: #ecfdf5 !important;
+  border-color: #a7f3d0 !important;
+  color: #047857 !important;
+}
+
+.export-print-mode .nmap-group-header[data-category='workstations'],
+.export-print-mode .nmap-group-header[data-category='windows'] {
+  background-color: #f0f9ff !important;
+  border-color: #bae6fd !important;
+  color: #0369a1 !important;
+}
+
+.export-print-mode .nmap-group-header[data-category='printers_iot'] {
+  background-color: #fffbeb !important;
+  border-color: #fde68a !important;
+  color: #b45309 !important;
+}
+
+.export-print-mode .nmap-group-header[data-category='macos'] {
+  background-color: #f5f3ff !important;
+  border-color: #ddd6fe !important;
+  color: #6d28d9 !important;
+}
+
+.export-print-mode .nmap-group-card .nmap-primary-text {
+  color: #0f172a !important;
+}
+
+.export-print-mode .nmap-group-card .nmap-secondary-text {
+  color: #475569 !important;
+}
+
+.export-print-mode .nmap-group-card .nmap-stat-emerald {
+  color: #047857 !important;
+}
+
+.export-print-mode .nmap-group-count {
+  background-color: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+.export-print-mode .nmap-group-icon {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0369a1 !important;
+}
+
+.export-print-mode .nmap-group-toggle {
+  display: none !important;
+}

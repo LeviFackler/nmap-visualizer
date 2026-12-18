@@ -3,6 +3,12 @@ import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { NmapHost, ParsedNmapScan } from './nmapParser';
+import {
+  classifyHost,
+  getCategoriesForMode,
+  type GroupingMode,
+} from './hostClassifier';
+import { getSubnetLabel } from './graphLayout';
 
 export type ExportTheme = 'print' | 'dark';
 
@@ -23,6 +29,7 @@ const FALLBACK_DIMS: Record<string, { width: number; height: number }> = {
   hostNode: { width: 292, height: 138 },
   subnetNode: { width: 232, height: 84 },
   hopNode: { width: 204, height: 74 },
+  groupNode: { width: 320, height: 180 },
 };
 
 export function formatScanDateForFilename(startStr?: string, fallbackDate = new Date()): string {
@@ -77,10 +84,27 @@ export function formatHostOpenPortsSummary(host: NmapHost): string {
     .join(', ');
 }
 
-export function buildHostInventoryRows(hosts: NmapHost[]): string[][] {
-  const sorted = [...hosts].sort((a, b) => compareIpStrings(a.ip, b.ip));
+export function buildHostInventoryRows(
+  hosts: NmapHost[],
+  groupingMode: GroupingMode = 'role'
+): string[][] {
+  const decorated = hosts.map((host) => {
+    if (groupingMode === 'flat') {
+      const subnet = getSubnetLabel(host.ip);
+      return { host, sortOrder: 0, categoryLabel: subnet };
+    }
+    const cat = classifyHost(host, groupingMode);
+    return { host, sortOrder: cat.order, categoryLabel: cat.shortLabel };
+  });
 
-  return sorted.map((host) => {
+  decorated.sort((a, b) => {
+    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+    const catCmp = a.categoryLabel.localeCompare(b.categoryLabel);
+    if (catCmp !== 0) return catCmp;
+    return compareIpStrings(a.host.ip, b.host.ip);
+  });
+
+  return decorated.map(({ host, categoryLabel }) => {
     const ipCell = host.ipv4 && host.ipv6 ? `${host.ipv4}\n${host.ipv6}` : host.ip;
     const hostnameCell = host.hostname ?? '—';
 
@@ -100,7 +124,7 @@ export function buildHostInventoryRows(hosts: NmapHost[]): string[][] {
 
     const portsCell = formatHostOpenPortsSummary(host);
 
-    return [ipCell, hostnameCell, macVendorCell, osCell, portsCell];
+    return [categoryLabel, ipCell, hostnameCell, macVendorCell, osCell, portsCell];
   });
 }
 
@@ -112,18 +136,22 @@ function nextTwoFrames(): Promise<void> {
   });
 }
 
-function ensureMeasuredNodes(nodes: Node[]): Node[] {
-  return nodes.map((node) => {
-    if (node.measured?.width && node.measured?.height) {
-      return node;
-    }
+function ensureMeasuredTopLevelNodes(nodes: Node[]): Node[] {
+  // Top-level nodes (subnet hubs, group containers, standalone hosts/hops) have absolute positions.
+  // Child nodes with `parentId` have positions relative to their parent and sit strictly inside it.
+  const topLevel = nodes.filter((n) => !n.parentId);
+  const source = topLevel.length > 0 ? topLevel : nodes;
+
+  return source.map((node) => {
+    const styleW = typeof node.style?.width === 'number' ? node.style.width : undefined;
+    const styleH = typeof node.style?.height === 'number' ? node.style.height : undefined;
     const fallback = FALLBACK_DIMS[node.type ?? 'hostNode'] ?? FALLBACK_DIMS.hostNode;
+    const width = node.measured?.width ?? node.width ?? styleW ?? fallback.width;
+    const height = node.measured?.height ?? node.height ?? styleH ?? fallback.height;
+
     return {
       ...node,
-      measured: {
-        width: node.measured?.width ?? fallback.width,
-        height: node.measured?.height ?? fallback.height,
-      },
+      measured: { width, height },
     };
   });
 }
@@ -142,23 +170,29 @@ export async function captureTopologyToPng(
     throw new Error('No nodes available to export.');
   }
 
-  const measuredNodes = ensureMeasuredNodes(nodes);
+  const measuredNodes = ensureMeasuredTopLevelNodes(nodes);
   const bounds = getNodesBounds(measuredNodes);
 
-  const pad = 88;
+  const pad = 72;
   const imageWidth = Math.max(1200, Math.ceil(bounds.width + pad * 2));
-  const imageHeight = Math.max(700, Math.ceil(bounds.height + pad * 2));
+  const imageHeight = Math.max(680, Math.ceil(bounds.height + pad * 2));
 
-  // Keep canvas area safe on very large topologies while staying razor-sharp
-  const pixelRatio = imageWidth * imageHeight > 4_000_000 ? 2 : desiredPixelRatio;
+  // Keep canvas area safe on very large topologies (50-200+ hosts) while staying sharp
+  const area = imageWidth * imageHeight;
+  let pixelRatio = desiredPixelRatio;
+  if (area > 6_000_000) {
+    pixelRatio = Math.min(pixelRatio, 1.5);
+  } else if (area > 2_800_000) {
+    pixelRatio = Math.min(pixelRatio, 2);
+  }
 
   const viewport = getViewportForBounds(
     bounds,
     imageWidth,
     imageHeight,
-    0.15,
+    0.1,
     2,
-    0.08
+    0.05
   );
 
   const isPrintMode = theme === 'print';
@@ -219,12 +253,19 @@ export async function exportTopologyPng(
   return filename;
 }
 
+function getGroupingLabel(mode: GroupingMode): string {
+  if (mode === 'role') return 'Device Role';
+  if (mode === 'os') return 'OS Family';
+  return 'Flat Subnet';
+}
+
 export async function exportAuditPdf(
   containerEl: HTMLElement,
   nodes: Node[],
   scan: ParsedNmapScan,
   scanLabel: string | undefined,
-  theme: ExportTheme
+  theme: ExportTheme,
+  groupingMode: GroupingMode = 'role'
 ): Promise<string> {
   const captured = await captureTopologyToPng(containerEl, nodes, theme, 2.5);
   const filename = buildExportFilename(scan.metadata.startStr, 'pdf');
@@ -243,12 +284,12 @@ export async function exportAuditPdf(
 
   // ==================== PAGE 1: NETWORK TOPOLOGY ====================
   if (!isPrint) {
-    doc.setFillColor(2, 6, 23); // #020617
+    doc.setFillColor(2, 6, 23);
     doc.rect(0, 0, pageWidth, pageHeight, 'F');
   }
 
   // Header band
-  const headerY = 28;
+  const headerY = 26;
   const headerH = 62;
   doc.setFillColor(isPrint ? 248 : 15, isPrint ? 250 : 23, isPrint ? 252 : 42);
   doc.setDrawColor(isPrint ? 226 : 30, isPrint ? 232 : 41, isPrint ? 240 : 59);
@@ -269,7 +310,11 @@ export async function exportAuditPdf(
   doc.setTextColor(isPrint ? 71 : 148, isPrint ? 85 : 163, isPrint ? 105 : 184);
   const scopeText = scanLabel || 'Nmap XML Scan';
   const timestampText = scan.metadata.startStr || 'Timestamp not recorded';
-  doc.text(`Scope / Source: ${scopeText}`, marginX + 16, headerY + 39);
+  doc.text(
+    `Scope / Source: ${scopeText}  ·  Grouping: ${getGroupingLabel(groupingMode)}`,
+    marginX + 16,
+    headerY + 39
+  );
   doc.text(`Scan Timestamp: ${timestampText}`, marginX + 16, headerY + 52);
 
   // Right-side summary stat pills
@@ -314,17 +359,17 @@ export async function exportAuditPdf(
   );
 
   // Topology diagram frame
-  const mapTop = headerY + headerH + 14;
-  const legendH = 38;
-  const footerReserve = 30;
-  const mapFrameH = pageHeight - mapTop - legendH - footerReserve - 12;
+  const mapTop = headerY + headerH + 12;
+  const legendH = 36;
+  const footerReserve = 28;
+  const mapFrameH = pageHeight - mapTop - legendH - footerReserve - 10;
   const mapFrameW = pageWidth - marginX * 2;
 
   doc.setFillColor(isPrint ? 255 : 2, isPrint ? 255 : 6, isPrint ? 255 : 23);
   doc.setDrawColor(isPrint ? 226 : 30, isPrint ? 232 : 41, isPrint ? 240 : 59);
   doc.roundedRect(marginX, mapTop, mapFrameW, mapFrameH, 6, 6, 'FD');
 
-  const innerPad = 10;
+  const innerPad = 8;
   const availW = mapFrameW - innerPad * 2;
   const availH = mapFrameH - innerPad * 2;
   const scale = Math.min(availW / captured.width, availH / captured.height);
@@ -336,7 +381,7 @@ export async function exportAuditPdf(
   doc.addImage(captured.dataUrl, 'PNG', drawX, drawY, drawW, drawH, undefined, 'FAST');
 
   // Legend bar at bottom of Page 1
-  const legendY = mapTop + mapFrameH + 10;
+  const legendY = mapTop + mapFrameH + 8;
   doc.setFillColor(isPrint ? 248 : 15, isPrint ? 250 : 23, isPrint ? 252 : 42);
   doc.setDrawColor(isPrint ? 226 : 30, isPrint ? 232 : 41, isPrint ? 240 : 59);
   doc.roundedRect(marginX, legendY, mapFrameW, legendH, 5, 5, 'FD');
@@ -344,25 +389,38 @@ export async function exportAuditPdf(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(isPrint ? 71 : 148, isPrint ? 85 : 163, isPrint ? 105 : 184);
-  doc.text('LEGEND:', marginX + 12, legendY + 22);
+  doc.text('LEGEND:', marginX + 12, legendY + 21);
 
-  const legendItems: Array<{
+  type LegendEntry = {
     label: string;
     rgb: [number, number, number];
     kind: 'box' | 'dot' | 'line' | 'dashed';
-  }> = [
-    { label: 'Router / Gateway', rgb: [14, 116, 144], kind: 'box' },
-    { label: 'Linux / Unix', rgb: [4, 120, 87], kind: 'box' },
-    { label: 'Windows', rgb: [3, 105, 161], kind: 'box' },
-    { label: 'IoT / Appliance', rgb: [180, 83, 9], kind: 'box' },
-    { label: 'Unknown OS', rgb: [100, 116, 139], kind: 'box' },
+  };
+
+  const categoryEntries: LegendEntry[] =
+    groupingMode === 'flat'
+      ? [
+          { label: 'Router / Gateway', rgb: [14, 116, 144], kind: 'box' },
+          { label: 'Linux / Unix', rgb: [4, 120, 87], kind: 'box' },
+          { label: 'Windows', rgb: [3, 105, 161], kind: 'box' },
+          { label: 'IoT / Appliance', rgb: [180, 83, 9], kind: 'box' },
+          { label: 'Unknown OS', rgb: [100, 116, 139], kind: 'box' },
+        ]
+      : getCategoriesForMode(groupingMode).map((c) => ({
+          label: c.shortLabel,
+          rgb: c.pdfRgb,
+          kind: 'box' as const,
+        }));
+
+  const legendItems: LegendEntry[] = [
+    ...categoryEntries,
     { label: 'Host Up', rgb: [16, 185, 129], kind: 'dot' },
     { label: 'Subnet Link', rgb: [71, 85, 105], kind: 'line' },
     { label: 'Traceroute Hop', rgb: [2, 132, 199], kind: 'dashed' },
   ];
 
-  let cursorX = marginX + 64;
-  const itemY = legendY + 19;
+  let cursorX = marginX + 62;
+  const itemY = legendY + 18;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
 
@@ -392,7 +450,7 @@ export async function exportAuditPdf(
 
     doc.setTextColor(isPrint ? 51 : 203, isPrint ? 65 : 213, isPrint ? 85 : 225);
     doc.text(item.label, cursorX, itemY + 2);
-    cursorX += doc.getTextWidth(item.label) + 18;
+    cursorX += doc.getTextWidth(item.label) + 16;
   }
 
   // ==================== PAGE 2+: HOST INVENTORY APPENDIX ====================
@@ -407,23 +465,33 @@ export async function exportAuditPdf(
   doc.setFontSize(9);
   doc.setTextColor(71, 85, 105);
   doc.text(
-    `${scan.hosts.length} discovered hosts (status="up")  ·  ${scan.metadata.totalOpenPorts} total open ports  ·  Source: ${scopeText}`,
+    `${scan.hosts.length} discovered hosts (status="up")  ·  ${scan.metadata.totalOpenPorts} total open ports  ·  Sorted by ${getGroupingLabel(groupingMode)} & IP  ·  Source: ${scopeText}`,
     marginX,
     55
   );
 
-  const inventoryRows = buildHostInventoryRows(scan.hosts);
+  const inventoryRows = buildHostInventoryRows(scan.hosts, groupingMode);
+  const categoryColHeading = groupingMode === 'flat' ? 'Subnet' : 'Category';
 
   autoTable(doc, {
     startY: 68,
     margin: { left: marginX, right: marginX, bottom: 38 },
-    head: [['IP Address', 'Hostname', 'MAC & Vendor', 'Top OS Guess', 'Open Ports & Services']],
+    head: [
+      [
+        categoryColHeading,
+        'IP Address',
+        'Hostname',
+        'MAC & Vendor',
+        'Top OS Guess',
+        'Open Ports & Services',
+      ],
+    ],
     body: inventoryRows,
     theme: 'grid',
     styles: {
       font: 'helvetica',
-      fontSize: 8.5,
-      cellPadding: 6,
+      fontSize: 8,
+      cellPadding: 5,
       textColor: [15, 23, 42],
       lineColor: [226, 232, 240],
       lineWidth: 0.5,
@@ -440,11 +508,12 @@ export async function exportAuditPdf(
       fillColor: [248, 250, 252],
     },
     columnStyles: {
-      0: { cellWidth: 128, font: 'courier', fontStyle: 'bold', fontSize: 8 },
-      1: { cellWidth: 120 },
-      2: { cellWidth: 140 },
-      3: { cellWidth: 150 },
-      4: { cellWidth: 'auto', font: 'courier', fontSize: 8 },
+      0: { cellWidth: 84, fontStyle: 'bold', textColor: [30, 41, 59] },
+      1: { cellWidth: 118, font: 'courier', fontStyle: 'bold', fontSize: 7.8 },
+      2: { cellWidth: 116 },
+      3: { cellWidth: 132 },
+      4: { cellWidth: 138 },
+      5: { cellWidth: 'auto', font: 'courier', fontSize: 7.8 },
     },
   });
 
@@ -462,7 +531,7 @@ export async function exportAuditPdf(
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
-    doc.setTextColor(darkFooter ? 100 : 100, darkFooter ? 116 : 116, darkFooter ? 139 : 139);
+    doc.setTextColor(100, 116, 139);
     doc.text(
       `NetMap // XML Audit Export  ·  Scan Date: ${reportDate}`,
       marginX,

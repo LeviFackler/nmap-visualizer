@@ -263,3 +263,574 @@ export const SAMPLE_NMAP_XML = `<?xml version="1.0" encoding="UTF-8"?>
   </runstats>
 </nmaprun>
 `;
+
+/**
+ * Generates a realistic 64-host enterprise corporate /24 subnet XML scan
+ * for testing grouped container layouts, auto-compact mode (>25 hosts),
+ * collapsible categories, and multi-page Auditor PDF exports.
+ */
+export function generateEnterpriseSampleXml(): string {
+  const hostXmlBlocks: string[] = [];
+
+  const makeHost = (opts: {
+    ip: string;
+    mac?: string;
+    vendor?: string;
+    hostname?: string;
+    osName?: string;
+    osType?: string;
+    osFamily?: string;
+    osVendor?: string;
+    osAccuracy?: number;
+    srtt: number;
+    ports: Array<{
+      id: number;
+      proto?: string;
+      service: string;
+      product?: string;
+      version?: string;
+    }>;
+  }) => {
+    const macTag = opts.mac
+      ? `\n    <address addr="${opts.mac}" addrtype="mac"${opts.vendor ? ` vendor="${opts.vendor}"` : ''}/>`
+      : '';
+    const hostTag = opts.hostname
+      ? `\n    <hostnames><hostname name="${opts.hostname}" type="PTR"/></hostnames>`
+      : '';
+    const portsXml =
+      opts.ports.length > 0
+        ? `\n    <ports>${opts.ports
+            .map(
+              (p) =>
+                `\n      <port protocol="${p.proto ?? 'tcp'}" portid="${p.id}"><state state="open" reason="syn-ack"/><service name="${p.service}"${
+                  p.product ? ` product="${p.product}"` : ''
+                }${p.version ? ` version="${p.version}"` : ''}/></port>`
+            )
+            .join('')}\n    </ports>`
+        : '\n    <ports/>';
+    const osXml = opts.osName
+      ? `\n    <os><osmatch name="${opts.osName}" accuracy="${opts.osAccuracy ?? 96}"><osclass type="${
+          opts.osType ?? 'general purpose'
+        }" vendor="${opts.osVendor ?? 'Generic'}" osfamily="${
+          opts.osFamily ?? 'Linux'
+        }" accuracy="${opts.osAccuracy ?? 96}"/></osmatch></os>`
+      : '';
+
+    return `  <host>
+    <status state="up" reason="arp-response"/>
+    <address addr="${opts.ip}" addrtype="ipv4"/>${macTag}${hostTag}${portsXml}${osXml}
+    <times srtt="${opts.srtt}" rttvar="210" to="100000"/>
+  </host>`;
+  };
+
+  // 1. Network Infrastructure (4 hosts)
+  hostXmlBlocks.push(
+    makeHost({
+      ip: '10.10.20.1',
+      mac: '00:1B:54:C1:00:01',
+      vendor: 'Cisco Systems',
+      hostname: 'fw-edge-01.corp.local',
+      osName: 'Fortinet FortiOS 7.4',
+      osType: 'firewall',
+      osVendor: 'Fortinet',
+      osFamily: 'FortiOS',
+      osAccuracy: 99,
+      srtt: 540,
+      ports: [
+        { id: 22, service: 'ssh', product: 'OpenSSH', version: '9.3' },
+        { id: 443, service: 'https', product: 'FortiGate HTTPS Admin' },
+        { id: 161, proto: 'udp', service: 'snmp', product: 'SNMPv3' },
+      ],
+    }),
+    makeHost({
+      ip: '10.10.20.2',
+      mac: '00:1B:54:C1:00:02',
+      vendor: 'Cisco Systems',
+      hostname: 'sw-core-01.corp.local',
+      osName: 'Cisco IOS-XE 17.9',
+      osType: 'switch',
+      osVendor: 'Cisco',
+      osFamily: 'IOS',
+      osAccuracy: 98,
+      srtt: 420,
+      ports: [
+        { id: 22, service: 'ssh', product: 'Cisco SSH', version: '2.0' },
+        { id: 161, proto: 'udp', service: 'snmp' },
+        { id: 443, service: 'https', product: 'Cisco Catalyst WebUI' },
+      ],
+    }),
+    makeHost({
+      ip: '10.10.20.3',
+      mac: '74:83:C2:AA:10:03',
+      vendor: 'Ubiquiti Networks',
+      hostname: 'ap-floor2-01.corp.local',
+      osName: 'Ubiquiti UniFi OS 3.2',
+      osType: 'WAP',
+      osVendor: 'Ubiquiti',
+      osFamily: 'Linux',
+      osAccuracy: 95,
+      srtt: 890,
+      ports: [
+        { id: 22, service: 'ssh', product: 'Dropbear sshd' },
+        { id: 8443, service: 'https-alt', product: 'UniFi Controller' },
+      ],
+    }),
+    makeHost({
+      ip: '10.10.20.4',
+      mac: '20:4C:03:9B:22:04',
+      vendor: 'Aruba Networks',
+      hostname: 'wlc-hq-01.corp.local',
+      osName: 'ArubaOS 8.11',
+      osType: 'WAP',
+      osVendor: 'Aruba',
+      osFamily: 'ArubaOS',
+      osAccuracy: 97,
+      srtt: 760,
+      ports: [
+        { id: 22, service: 'ssh', product: 'OpenSSH' },
+        { id: 443, service: 'https', product: 'Aruba Mobility UI' },
+        { id: 161, proto: 'udp', service: 'snmp' },
+      ],
+    })
+  );
+
+  // 2. Servers (14 hosts)
+  const serverSpecs = [
+    {
+      ip: '10.10.20.10',
+      hostname: 'dc01.corp.local',
+      vendor: 'VMware',
+      osName: 'Microsoft Windows Server 2022',
+      osFamily: 'Windows',
+      osVendor: 'Microsoft',
+      ports: [
+        { id: 53, service: 'domain', product: 'Microsoft DNS' },
+        { id: 88, service: 'kerberos-sec' },
+        { id: 389, service: 'ldap' },
+        { id: 445, service: 'microsoft-ds' },
+        { id: 636, service: 'ldaps' },
+        { id: 3389, service: 'ms-wbt-server' },
+      ],
+    },
+    {
+      ip: '10.10.20.11',
+      hostname: 'dc02.corp.local',
+      vendor: 'VMware',
+      osName: 'Microsoft Windows Server 2022',
+      osFamily: 'Windows',
+      osVendor: 'Microsoft',
+      ports: [
+        { id: 53, service: 'domain' },
+        { id: 88, service: 'kerberos-sec' },
+        { id: 389, service: 'ldap' },
+        { id: 445, service: 'microsoft-ds' },
+        { id: 3389, service: 'ms-wbt-server' },
+      ],
+    },
+    {
+      ip: '10.10.20.12',
+      hostname: 'sql-prod-01.corp.local',
+      vendor: 'Dell Technologies',
+      osName: 'Microsoft Windows Server 2022',
+      osFamily: 'Windows',
+      osVendor: 'Microsoft',
+      ports: [
+        { id: 445, service: 'microsoft-ds' },
+        { id: 1433, service: 'ms-sql-s', product: 'Microsoft SQL Server', version: '2022' },
+        { id: 3389, service: 'ms-wbt-server' },
+      ],
+    },
+    {
+      ip: '10.10.20.13',
+      hostname: 'files-01.corp.local',
+      vendor: 'Dell Technologies',
+      osName: 'Microsoft Windows Server 2019',
+      osFamily: 'Windows',
+      osVendor: 'Microsoft',
+      ports: [
+        { id: 445, service: 'microsoft-ds' },
+        { id: 3389, service: 'ms-wbt-server' },
+      ],
+    },
+    {
+      ip: '10.10.20.20',
+      hostname: 'web-prod-01.corp.local',
+      vendor: 'VMware',
+      osName: 'Ubuntu 24.04 LTS (Linux 6.8)',
+      osFamily: 'Linux',
+      osVendor: 'Linux',
+      ports: [
+        { id: 22, service: 'ssh', product: 'OpenSSH', version: '9.6p1' },
+        { id: 80, service: 'http', product: 'nginx', version: '1.26.2' },
+        { id: 443, service: 'https', product: 'nginx', version: '1.26.2' },
+      ],
+    },
+    {
+      ip: '10.10.20.21',
+      hostname: 'web-prod-02.corp.local',
+      vendor: 'VMware',
+      osName: 'Ubuntu 24.04 LTS (Linux 6.8)',
+      osFamily: 'Linux',
+      osVendor: 'Linux',
+      ports: [
+        { id: 22, service: 'ssh', product: 'OpenSSH', version: '9.6p1' },
+        { id: 80, service: 'http', product: 'nginx', version: '1.26.2' },
+        { id: 443, service: 'https', product: 'nginx', version: '1.26.2' },
+      ],
+    },
+    {
+      ip: '10.10.20.22',
+      hostname: 'api-gw-01.corp.local',
+      vendor: 'VMware',
+      osName: 'Red Hat Enterprise Linux 9.4',
+      osFamily: 'Linux',
+      osVendor: 'Linux',
+      ports: [
+        { id: 22, service: 'ssh' },
+        { id: 443, service: 'https', product: 'Envoy Proxy' },
+        { id: 8080, service: 'http-proxy', product: 'Node.js API' },
+      ],
+    },
+    {
+      ip: '10.10.20.23',
+      hostname: 'api-gw-02.corp.local',
+      vendor: 'VMware',
+      osName: 'Red Hat Enterprise Linux 9.4',
+      osFamily: 'Linux',
+      osVendor: 'Linux',
+      ports: [
+        { id: 22, service: 'ssh' },
+        { id: 443, service: 'https', product: 'Envoy Proxy' },
+        { id: 8080, service: 'http-proxy', product: 'Node.js API' },
+      ],
+    },
+    {
+      ip: '10.10.20.24',
+      hostname: 'pg-primary-01.corp.local',
+      vendor: 'VMware',
+      osName: 'Debian GNU/Linux 12',
+      osFamily: 'Linux',
+      osVendor: 'Linux',
+      ports: [
+        { id: 22, service: 'ssh' },
+        { id: 5432, service: 'postgresql', product: 'PostgreSQL', version: '16.4' },
+        { id: 9100, service: 'jetdirect', product: 'Prometheus Node Exporter' },
+      ],
+    },
+    {
+      ip: '10.10.20.25',
+      hostname: 'pg-replica-01.corp.local',
+      vendor: 'VMware',
+      osName: 'Debian GNU/Linux 12',
+      osFamily: 'Linux',
+      osVendor: 'Linux',
+      ports: [
+        { id: 22, service: 'ssh' },
+        { id: 5432, service: 'postgresql', product: 'PostgreSQL', version: '16.4' },
+      ],
+    },
+    {
+      ip: '10.10.20.26',
+      hostname: 'mysql-erp-01.corp.local',
+      vendor: 'VMware',
+      osName: 'Ubuntu 22.04 LTS (Linux 5.15)',
+      osFamily: 'Linux',
+      osVendor: 'Linux',
+      ports: [
+        { id: 22, service: 'ssh' },
+        { id: 3306, service: 'mysql', product: 'MySQL', version: '8.0.39' },
+      ],
+    },
+    {
+      ip: '10.10.20.27',
+      hostname: 'mon-prom-01.corp.local',
+      vendor: 'VMware',
+      osName: 'Debian GNU/Linux 12',
+      osFamily: 'Linux',
+      osVendor: 'Linux',
+      ports: [
+        { id: 22, service: 'ssh' },
+        { id: 443, service: 'https', product: 'Grafana' },
+        { id: 9090, service: 'zeus-admin', product: 'Prometheus' },
+      ],
+    },
+    {
+      ip: '10.10.20.28',
+      hostname: 'ci-runner-01.corp.local',
+      vendor: 'VMware',
+      osName: 'Ubuntu 24.04 LTS (Linux 6.8)',
+      osFamily: 'Linux',
+      osVendor: 'Linux',
+      ports: [
+        { id: 22, service: 'ssh' },
+        { id: 8080, service: 'http-proxy', product: 'GitLab Runner' },
+      ],
+    },
+    {
+      ip: '10.10.20.29',
+      hostname: 'bastion-01.corp.local',
+      vendor: 'VMware',
+      osName: 'Ubuntu 24.04 LTS (Linux 6.8)',
+      osFamily: 'Linux',
+      osVendor: 'Linux',
+      ports: [
+        { id: 22, service: 'ssh', product: 'OpenSSH', version: '9.6p1' },
+        { id: 443, service: 'https', product: 'Teleport Proxy' },
+      ],
+    },
+  ];
+
+  serverSpecs.forEach((s, idx) => {
+    const hex = (idx + 10).toString(16).padStart(2, '0').toUpperCase();
+    hostXmlBlocks.push(
+      makeHost({
+        ip: s.ip,
+        mac: `00:50:56:9A:11:${hex}`,
+        vendor: s.vendor,
+        hostname: s.hostname,
+        osName: s.osName,
+        osFamily: s.osFamily,
+        osVendor: s.osVendor,
+        osAccuracy: 97,
+        srtt: 950 + idx * 45,
+        ports: s.ports,
+      })
+    );
+  });
+
+  // 3. Workstations (32 hosts: 20 Windows 11, 8 macOS, 4 Desktop Linux)
+  for (let i = 1; i <= 32; i++) {
+    const octet = 100 + i;
+    const hex = octet.toString(16).padStart(2, '0').toUpperCase();
+    if (i <= 20) {
+      hostXmlBlocks.push(
+        makeHost({
+          ip: `10.10.20.${octet}`,
+          mac: `D4:BE:D9:41:20:${hex}`,
+          vendor: i % 2 === 0 ? 'Dell Inc.' : 'Lenovo',
+          hostname: `ws-win-${String(i).padStart(2, '0')}.corp.local`,
+          osName: 'Microsoft Windows 11 23H2',
+          osFamily: 'Windows',
+          osVendor: 'Microsoft',
+          osAccuracy: 96,
+          srtt: 1400 + i * 25,
+          ports:
+            i % 3 === 0
+              ? [
+                  { id: 135, service: 'msrpc' },
+                  { id: 445, service: 'microsoft-ds' },
+                ]
+              : [{ id: 135, service: 'msrpc' }],
+        })
+      );
+    } else if (i <= 28) {
+      const macIdx = i - 20;
+      hostXmlBlocks.push(
+        makeHost({
+          ip: `10.10.20.${octet}`,
+          mac: `F0:18:98:7C:30:${hex}`,
+          vendor: 'Apple, Inc.',
+          hostname: `mbp-eng-${String(macIdx).padStart(2, '0')}.corp.local`,
+          osName: 'Apple macOS 15 Sequoia (Darwin 24.1)',
+          osFamily: 'macOS',
+          osVendor: 'Apple',
+          osAccuracy: 95,
+          srtt: 1850 + macIdx * 30,
+          ports:
+            macIdx % 2 === 0
+              ? [{ id: 5900, service: 'vnc', product: 'Apple Remote Desktop' }]
+              : [],
+        })
+      );
+    } else {
+      const linIdx = i - 28;
+      hostXmlBlocks.push(
+        makeHost({
+          ip: `10.10.20.${octet}`,
+          mac: `A4:BB:6D:52:40:${hex}`,
+          vendor: 'Dell Inc.',
+          hostname: `ws-dev-${String(linIdx).padStart(2, '0')}.corp.local`,
+          osName: 'Ubuntu Desktop 24.04',
+          osFamily: 'Linux',
+          osVendor: 'Linux',
+          osAccuracy: 94,
+          srtt: 1620 + linIdx * 20,
+          ports: [{ id: 22, service: 'ssh', product: 'OpenSSH' }],
+        })
+      );
+    }
+  }
+
+  // 4. Printers & IoT (10 hosts)
+  const iotSpecs = [
+    {
+      ip: '10.10.20.201',
+      mac: '3C:D9:2B:10:01:01',
+      vendor: 'HP Inc.',
+      hostname: 'prn-floor1-01.corp.local',
+      osName: 'HP LaserJet Enterprise Printer',
+      osType: 'printer',
+      osFamily: 'Embedded',
+      ports: [
+        { id: 80, service: 'http', product: 'HP EWS' },
+        { id: 631, service: 'ipp' },
+        { id: 9100, service: 'jetdirect' },
+      ],
+    },
+    {
+      ip: '10.10.20.202',
+      mac: '00:00:AA:10:01:02',
+      vendor: 'Xerox Corporation',
+      hostname: 'prn-floor2-01.corp.local',
+      osName: 'Xerox WorkCentre Embedded',
+      osType: 'printer',
+      osFamily: 'Embedded',
+      ports: [
+        { id: 515, service: 'printer' },
+        { id: 631, service: 'ipp' },
+        { id: 9100, service: 'jetdirect' },
+      ],
+    },
+    {
+      ip: '10.10.20.203',
+      mac: '18:0C:AC:10:01:03',
+      vendor: 'Canon Inc.',
+      hostname: 'prn-finance-01.corp.local',
+      osName: 'Canon imageRUNNER Embedded',
+      osType: 'printer',
+      osFamily: 'Embedded',
+      ports: [
+        { id: 80, service: 'http' },
+        { id: 9100, service: 'jetdirect' },
+      ],
+    },
+    {
+      ip: '10.10.20.204',
+      mac: '30:05:5C:10:01:04',
+      vendor: 'Brother Industries',
+      hostname: 'prn-mailroom-01.corp.local',
+      osName: 'Brother MFC Embedded Linux',
+      osType: 'printer',
+      osFamily: 'Linux',
+      ports: [
+        { id: 515, service: 'printer' },
+        { id: 9100, service: 'jetdirect' },
+      ],
+    },
+    {
+      ip: '10.10.20.210',
+      mac: 'B4:A3:82:19:F0:10',
+      vendor: 'Hikvision Digital Technology',
+      hostname: 'cam-lobby-01.iot.local',
+      osName: 'Hikvision DS-2CD Embedded Linux 4.9',
+      osType: 'webcam',
+      osFamily: 'Linux',
+      ports: [
+        { id: 80, service: 'http' },
+        { id: 554, service: 'rtsp' },
+        { id: 8000, service: 'http-alt' },
+      ],
+    },
+    {
+      ip: '10.10.20.211',
+      mac: 'B4:A3:82:19:F0:11',
+      vendor: 'Hikvision Digital Technology',
+      hostname: 'cam-garage-01.iot.local',
+      osName: 'Hikvision DS-2CD Embedded Linux 4.9',
+      osType: 'webcam',
+      osFamily: 'Linux',
+      ports: [
+        { id: 80, service: 'http' },
+        { id: 554, service: 'rtsp' },
+      ],
+    },
+    {
+      ip: '10.10.20.212',
+      mac: 'AC:CC:8E:44:20:12',
+      vendor: 'Axis Communications',
+      hostname: 'cam-dock-01.iot.local',
+      osName: 'Axis P3245 Network Camera (Linux 5.4)',
+      osType: 'webcam',
+      osFamily: 'Linux',
+      ports: [
+        { id: 80, service: 'http' },
+        { id: 443, service: 'https' },
+        { id: 554, service: 'rtsp' },
+      ],
+    },
+    {
+      ip: '10.10.20.213',
+      mac: 'AC:CC:8E:44:20:13',
+      vendor: 'Axis Communications',
+      hostname: 'cam-serverroom-01.iot.local',
+      osName: 'Axis P3245 Network Camera (Linux 5.4)',
+      osType: 'webcam',
+      osFamily: 'Linux',
+      ports: [
+        { id: 443, service: 'https' },
+        { id: 554, service: 'rtsp' },
+      ],
+    },
+    {
+      ip: '10.10.20.214',
+      mac: '24:6F:28:88:11:14',
+      vendor: 'Espressif Inc.',
+      hostname: 'sensor-hvac-01.iot.local',
+      osName: 'ESP32 Embedded RTOS',
+      osType: 'specialized',
+      osFamily: 'Embedded',
+      ports: [{ id: 80, service: 'http' }],
+    },
+    {
+      ip: '10.10.20.215',
+      mac: '24:6F:28:88:11:15',
+      vendor: 'Espressif Inc.',
+      hostname: 'badge-door-01.iot.local',
+      osName: 'Embedded Access Controller',
+      osType: 'specialized',
+      osFamily: 'Embedded',
+      ports: [{ id: 443, service: 'https' }],
+    },
+  ];
+
+  iotSpecs.forEach((d, idx) => {
+    hostXmlBlocks.push(
+      makeHost({
+        ip: d.ip,
+        mac: d.mac,
+        vendor: d.vendor,
+        hostname: d.hostname,
+        osName: d.osName,
+        osType: d.osType,
+        osFamily: d.osFamily,
+        osAccuracy: 93,
+        srtt: 2600 + idx * 90,
+        ports: d.ports,
+      })
+    );
+  });
+
+  // 5. Unclassified / Other (4 stealth or unfingerprinted hosts)
+  for (let i = 1; i <= 4; i++) {
+    hostXmlBlocks.push(
+      makeHost({
+        ip: `10.10.20.${240 + i}`,
+        srtt: 3100 + i * 110,
+        ports: i === 1 ? [{ id: 5000, service: 'upnp' }] : [],
+      })
+    );
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap -sS -sV -O -oX enterprise-subnet-64.xml 10.10.20.0/24" start="1766068800" startstr="Fri Dec 18 09:00:00 2026" version="7.95" xmloutputversion="1.05">
+  <scaninfo type="syn" protocol="tcp" numservices="1000" services="1-1000"/>
+${hostXmlBlocks.join('\n')}
+  <runstats>
+    <finished time="1766068894" timestr="Fri Dec 18 09:01:34 2026" summary="Nmap done; 254 IP addresses (64 hosts up) scanned in 94.12 seconds" elapsed="94.12" exit="success"/>
+    <hosts up="64" down="190" total="254"/>
+  </runstats>
+</nmaprun>
+`;
+}
+

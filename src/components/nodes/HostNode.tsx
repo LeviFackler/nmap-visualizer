@@ -5,9 +5,90 @@ import type { HostNodeData } from '../../utils/graphLayout';
 import { DeviceIcon, getDeviceMeta } from '../DeviceIcon';
 
 function HostNodeComponent({ data }: NodeProps) {
-  const { host, isSelected, isDimmed, isHighlighted, matchBadge } = data as HostNodeData;
+  const { host, density, isSelected, isDimmed, isHighlighted, matchBadge, inGroup } =
+    data as HostNodeData;
   const meta = getDeviceMeta(host.deviceType);
   const topOs = host.osMatches[0];
+
+  if (density === 'compact') {
+    const tooltip = [
+      host.ip,
+      host.hostname,
+      topOs?.name ?? host.vendor ?? meta.label,
+      `${host.openPortCount} open ports`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    return (
+      <div
+        title={tooltip}
+        className={[
+          'nmap-host-card nmap-host-compact group relative flex h-[46px] w-[206px] items-center justify-between gap-2 rounded-lg border bg-slate-900/95 px-2.5 backdrop-blur-md transition-[opacity,transform] duration-200 select-none cursor-pointer',
+          isSelected
+            ? 'border-cyan-400 shadow-[0_0_0_2px_rgba(34,211,238,0.28),0_6px_16px_rgba(0,0,0,0.55)]'
+            : isHighlighted
+              ? 'border-emerald-400/80 shadow-[0_0_0_2px_rgba(52,211,153,0.22),0_4px_12px_rgba(0,0,0,0.45)]'
+              : 'border-slate-700/80 hover:border-cyan-500/60 shadow-[0_4px_12px_rgba(0,0,0,0.35)]',
+          isDimmed ? 'opacity-20 scale-[0.98]' : 'opacity-100',
+        ].join(' ')}
+      >
+        <Handle
+          type="target"
+          position={Position.Top}
+          className={
+            inGroup
+              ? '!h-1.5 !w-1.5 !opacity-0 !pointer-events-none'
+              : '!h-2 !w-2 !border-2 !border-slate-900 !bg-cyan-400'
+          }
+        />
+
+        <div className="flex items-center gap-2 min-w-0">
+          <div
+            data-device={host.deviceType}
+            className={`nmap-device-icon flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-md border ${meta.accentBg} ${meta.accentBorder} ${meta.accentText}`}
+          >
+            <DeviceIcon deviceType={host.deviceType} className="h-3.5 w-3.5" />
+          </div>
+          <div className="min-w-0 leading-tight">
+            <div className="flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+              <span className="nmap-primary-text truncate font-mono text-xs font-semibold text-slate-100">
+                {host.ip}
+              </span>
+            </div>
+            {host.hostname && (
+              <div className="nmap-secondary-text truncate text-[10px] text-slate-400">
+                {host.hostname}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <span
+          className={[
+            'shrink-0 whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold',
+            host.openPortCount > 0
+              ? 'nmap-open-badge border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+              : 'nmap-open-badge-empty border-slate-700 bg-slate-800/80 text-slate-400',
+          ].join(' ')}
+        >
+          {host.openPortCount}p
+        </span>
+
+        <Handle
+          type="source"
+          position={Position.Bottom}
+          className={
+            inGroup
+              ? '!h-1.5 !w-1.5 !opacity-0 !pointer-events-none'
+              : '!h-2 !w-2 !border-2 !border-slate-900 !bg-cyan-400'
+          }
+        />
+      </div>
+    );
+  }
+
   const openPortsPreview = host.ports
     .filter((p) => p.state === 'open' || p.state === 'open|filtered')
     .slice(0, 4);
@@ -27,7 +108,11 @@ function HostNodeComponent({ data }: NodeProps) {
       <Handle
         type="target"
         position={Position.Top}
-        className="!h-2.5 !w-2.5 !border-2 !border-slate-900 !bg-cyan-400"
+        className={
+          inGroup
+            ? '!h-2 !w-2 !opacity-0 !pointer-events-none'
+            : '!h-2.5 !w-2.5 !border-2 !border-slate-900 !bg-cyan-400'
+        }
       />
 
       {/* Top accent strip */}
@@ -118,7 +203,11 @@ function HostNodeComponent({ data }: NodeProps) {
       <Handle
         type="source"
         position={Position.Bottom}
-        className="!h-2.5 !w-2.5 !border-2 !border-slate-900 !bg-cyan-400"
+        className={
+          inGroup
+            ? '!h-2 !w-2 !opacity-0 !pointer-events-none'
+            : '!h-2.5 !w-2.5 !border-2 !border-slate-900 !bg-cyan-400'
+        }
       />
     </div>
   );

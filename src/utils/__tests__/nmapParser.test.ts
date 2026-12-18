@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { getIpv4Subnet24, parseNmapXml } from '../nmapParser';
-import { SAMPLE_NMAP_XML } from '../../data/sampleScan';
+import { generateEnterpriseSampleXml, SAMPLE_NMAP_XML } from '../../data/sampleScan';
 import { buildTopologyGraph } from '../graphLayout';
 import { matchHostQuery } from '../searchFilter';
+import { classifyByDeviceRole, classifyByOsFamily } from '../hostClassifier';
 import {
   buildExportFilename,
   buildHostInventoryRows,
@@ -77,24 +78,113 @@ describe('nmapParser', () => {
   });
 });
 
+describe('hostClassifier', () => {
+  it('classifies all 64 enterprise sample hosts accurately by Device Role and OS Family', () => {
+    const parsed = parseNmapXml(generateEnterpriseSampleXml());
+    expect(parsed.hosts).toHaveLength(64);
+
+    const roleCounts = new Map<string, number>();
+    const osCounts = new Map<string, number>();
+    for (const h of parsed.hosts) {
+      const role = classifyByDeviceRole(h);
+      const os = classifyByOsFamily(h);
+      roleCounts.set(role, (roleCounts.get(role) ?? 0) + 1);
+      osCounts.set(os, (osCounts.get(os) ?? 0) + 1);
+    }
+
+    expect(roleCounts.get('infrastructure')).toBe(4);
+    expect(roleCounts.get('servers')).toBe(14);
+    expect(roleCounts.get('workstations')).toBe(32);
+    expect(roleCounts.get('printers_iot')).toBe(10);
+    expect(roleCounts.get('other')).toBe(4);
+
+    // Ensure Prometheus Node Exporter on port 9100 stays classified as Server, not Printer
+    const pgPrimary = parsed.hosts.find((h) => h.ip === '10.10.20.24');
+    expect(pgPrimary).toBeDefined();
+    expect(classifyByDeviceRole(pgPrimary!)).toBe('servers');
+
+    // OS family breakdown
+    expect(osCounts.get('network_os')).toBe(4);
+    expect(osCounts.get('windows')).toBe(24); // 4 Win Servers + 20 Win11 Workstations
+    expect(osCounts.get('macos')).toBe(8);
+    expect(osCounts.get('linux_unix')).toBeGreaterThanOrEqual(14);
+    expect(osCounts.get('unknown')).toBeGreaterThanOrEqual(4);
+  });
+});
+
 describe('graphLayout & searchFilter', () => {
-  it('connects LAN hosts to a /24 subnet hub and traced hosts via traceroute edges', () => {
+  it('supports grouped container layout with 2D grids and collapsible groups', () => {
+    const parsed = parseNmapXml(generateEnterpriseSampleXml());
+
+    const expanded = buildTopologyGraph(parsed, {
+      layoutMode: 'hierarchical',
+      groupingMode: 'role',
+      densityMode: 'compact',
+    });
+
+    const groupNodes = expanded.nodes.filter((n) => n.type === 'groupNode');
+    const hostNodes = expanded.nodes.filter((n) => n.type === 'hostNode');
+    expect(groupNodes).toHaveLength(5);
+    expect(hostNodes).toHaveLength(64);
+
+    // Parents must precede their child nodes for React Flow
+    const indexMap = new Map(expanded.nodes.map((n, i) => [n.id, i]));
+    for (const hostNode of hostNodes) {
+      expect(hostNode.parentId).toBeDefined();
+      expect(indexMap.get(hostNode.parentId!)!).toBeLessThan(indexMap.get(hostNode.id)!);
+    }
+
+    // Verify landscape-proportioned bounding box (NOT a wide single horizontal strip)
+    const topLevel = expanded.nodes.filter((n) => !n.parentId);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const n of topLevel) {
+      const w = n.width ?? 232;
+      const h = n.height ?? 84;
+      minX = Math.min(minX, n.position.x);
+      maxX = Math.max(maxX, n.position.x + w);
+      minY = Math.min(minY, n.position.y);
+      maxY = Math.max(maxY, n.position.y + h);
+    }
+    const aspectRatio = (maxX - minX) / Math.max(1, maxY - minY);
+    expect(aspectRatio).toBeGreaterThan(1.1);
+    expect(aspectRatio).toBeLessThan(3.2);
+
+    // Collapsing the Workstations group removes its 32 child nodes from canvas
+    const collapsed = buildTopologyGraph(parsed, {
+      layoutMode: 'hierarchical',
+      groupingMode: 'role',
+      densityMode: 'compact',
+      collapsedGroupIds: new Set(['group-10.10.20.0/24-workstations']),
+    });
+    expect(collapsed.nodes.filter((n) => n.type === 'hostNode')).toHaveLength(32);
+  });
+
+  it('connects LAN hosts to a /24 subnet hub and traced hosts via traceroute edges in flat mode', () => {
     const parsed = parseNmapXml(SAMPLE_NMAP_XML);
-    const hier = buildTopologyGraph(parsed, 'hierarchical');
-    const radial = buildTopologyGraph(parsed, 'radial');
+    const hier = buildTopologyGraph(parsed, {
+      layoutMode: 'hierarchical',
+      groupingMode: 'flat',
+      densityMode: 'detailed',
+    });
+    const radial = buildTopologyGraph(parsed, {
+      layoutMode: 'radial',
+      groupingMode: 'flat',
+      densityMode: 'detailed',
+    });
 
     const subnetNodes = hier.nodes.filter((n) => n.type === 'subnetNode');
     expect(subnetNodes).toHaveLength(1);
     expect(subnetNodes[0].id).toBe('subnet-192.168.10.0/24');
 
-    // Edge from gateway 192.168.10.1 -> DMZ db 10.20.30.15
     const traceEdge = hier.edges.find(
       (e) => e.source === 'host-192.168.10.1' && e.target === 'host-10.20.30.15'
     );
     expect(traceEdge).toBeDefined();
     expect(traceEdge?.animated).toBe(true);
 
-    // Radial layout positions every node without NaN coordinates
     for (const node of radial.nodes) {
       expect(Number.isFinite(node.position.x)).toBe(true);
       expect(Number.isFinite(node.position.y)).toBe(true);
@@ -115,7 +205,7 @@ describe('graphLayout & searchFilter', () => {
     expect(port443Matches.map((h) => h.ip).sort()).toEqual([
       '192.168.10.1',
       '192.168.10.24',
-      '192.168.10.58', // has 8443
+      '192.168.10.58',
     ]);
 
     const dcMatch = parsed.hosts.filter((h) => matchHostQuery(h, 'dc01').matches);
@@ -137,20 +227,23 @@ describe('exportReport helpers', () => {
     ).toBe('2026-01-05');
   });
 
-  it('builds sorted host inventory rows for the PDF appendix', () => {
+  it('builds category-sorted host inventory rows for the PDF appendix', () => {
     const parsed = parseNmapXml(SAMPLE_NMAP_XML);
-    const rows = buildHostInventoryRows(parsed.hosts);
+    const rows = buildHostInventoryRows(parsed.hosts, 'role');
 
     expect(rows).toHaveLength(5);
-    // Numeric IP sorting places 10.20.30.15 first, then 192.168.10.1, .10, .24, .58
-    expect(rows[0][0]).toBe('10.20.30.15');
-    expect(rows[1][0]).toBe('192.168.10.1');
-    expect(rows[2][0]).toBe('192.168.10.10');
-    expect(rows[3][0]).toContain('192.168.10.24');
-    expect(rows[4][0]).toBe('192.168.10.58');
+    // Role ordering: Infrastructure (192.168.10.1) -> Servers (10.20.30.15, 192.168.10.10, 192.168.10.24) -> Printers & IoT (192.168.10.58)
+    expect(rows[0][0]).toBe('Infrastructure');
+    expect(rows[0][1]).toBe('192.168.10.1');
+    expect(rows[1][0]).toBe('Servers');
+    expect(rows[1][1]).toBe('10.20.30.15');
+    expect(rows[2][1]).toBe('192.168.10.10');
+    expect(rows[3][1]).toContain('192.168.10.24');
+    expect(rows[4][0]).toBe('Printers & IoT');
+    expect(rows[4][1]).toBe('192.168.10.58');
 
     // Verify open ports formatting excludes filtered ports (e.g. 5432 on web-prod-01)
-    expect(rows[3][4]).toContain('443/tcp (https)');
-    expect(rows[3][4]).not.toContain('5432');
+    expect(rows[3][5]).toContain('443/tcp (https)');
+    expect(rows[3][5]).not.toContain('5432');
   });
 });

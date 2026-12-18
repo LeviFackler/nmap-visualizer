@@ -1,23 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
 import { parseNmapXml, type ParsedNmapScan } from './utils/nmapParser';
-import type { LayoutMode } from './utils/graphLayout';
+import type { DensityMode, LayoutMode } from './utils/graphLayout';
+import type { GroupingMode } from './utils/hostClassifier';
 import { matchHostQuery } from './utils/searchFilter';
 import {
   exportAuditPdf,
   exportTopologyPng,
   type ExportTheme,
 } from './utils/exportReport';
-import { SAMPLE_NMAP_XML } from './data/sampleScan';
+import { generateEnterpriseSampleXml, SAMPLE_NMAP_XML } from './data/sampleScan';
 import { TopToolbar } from './components/TopToolbar';
 import { DragDropOverlay, EmptyCanvasState } from './components/DropOverlay';
 import { NetworkMap, type NetworkMapExportHandle } from './components/NetworkMap';
 import { HostDetailsDrawer } from './components/HostDetailsDrawer';
 
+const AUTO_COMPACT_HOST_THRESHOLD = 25;
+
 export function App() {
   const [scan, setScan] = useState<ParsedNmapScan | null>(null);
   const [scanLabel, setScanLabel] = useState<string | undefined>(undefined);
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('hierarchical');
+  const [groupingMode, setGroupingMode] = useState<GroupingMode>('role');
+  const [densityMode, setDensityMode] = useState<DensityMode>('detailed');
+  const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<string>>(() => new Set());
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedHostId, setSelectedHostId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -43,6 +49,10 @@ export function App() {
       setScanLabel(label);
       setSelectedHostId(null);
       setSearchQuery('');
+      setCollapsedGroupIds(new Set());
+      setDensityMode(
+        parsed.hosts.length > AUTO_COMPACT_HOST_THRESHOLD ? 'compact' : 'detailed'
+      );
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Failed to parse Nmap XML file.'
@@ -65,6 +75,24 @@ export function App() {
   const handleLoadSample = useCallback(() => {
     loadXmlContent(SAMPLE_NMAP_XML, 'corp-lan-scan.xml (Sample)');
   }, [loadXmlContent]);
+
+  const handleLoadEnterpriseSample = useCallback(() => {
+    loadXmlContent(generateEnterpriseSampleXml(), 'enterprise-subnet-64.xml (Sample)');
+  }, [loadXmlContent]);
+
+  const handleGroupingChange = useCallback((mode: GroupingMode) => {
+    setGroupingMode(mode);
+    setCollapsedGroupIds(new Set());
+  }, []);
+
+  const handleToggleGroupCollapse = useCallback((groupId: string) => {
+    setCollapsedGroupIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+  }, []);
 
   const showExportToast = useCallback((message: string) => {
     setExportSuccess(message);
@@ -113,7 +141,8 @@ export function App() {
         nodes,
         scan,
         scanLabel,
-        exportTheme
+        exportTheme,
+        groupingMode
       );
       showExportToast(`Exported ${filename}`);
     } catch (err) {
@@ -123,7 +152,7 @@ export function App() {
     } finally {
       setIsExporting(false);
     }
-  }, [scan, scanLabel, isExporting, exportTheme, showExportToast]);
+  }, [scan, scanLabel, isExporting, exportTheme, groupingMode, showExportToast]);
 
   // Global drag-and-drop listeners across the viewport
   useEffect(() => {
@@ -188,8 +217,13 @@ export function App() {
         onSearchChange={setSearchQuery}
         layoutMode={layoutMode}
         onLayoutChange={setLayoutMode}
+        groupingMode={groupingMode}
+        onGroupingChange={handleGroupingChange}
+        densityMode={densityMode}
+        onDensityChange={setDensityMode}
         onFileSelected={(file) => void handleFileSelected(file)}
         onLoadSample={handleLoadSample}
+        onLoadEnterpriseSample={handleLoadEnterpriseSample}
         hostsUp={scan?.hosts.length ?? 0}
         totalOpenPorts={scan?.metadata.totalOpenPorts ?? 0}
         matchingHostCount={matchingHostCount}
@@ -248,6 +282,10 @@ export function App() {
           <NetworkMap
             scan={scan}
             layoutMode={layoutMode}
+            groupingMode={groupingMode}
+            densityMode={densityMode}
+            collapsedGroupIds={collapsedGroupIds}
+            onToggleGroupCollapse={handleToggleGroupCollapse}
             searchQuery={searchQuery}
             selectedHostId={selectedHostId}
             onSelectHost={setSelectedHostId}
@@ -257,6 +295,7 @@ export function App() {
           <EmptyCanvasState
             onFileSelected={(file) => void handleFileSelected(file)}
             onLoadSample={handleLoadSample}
+            onLoadEnterpriseSample={handleLoadEnterpriseSample}
           />
         )}
 
