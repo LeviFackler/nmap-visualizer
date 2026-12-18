@@ -1,4 +1,5 @@
 import type { NmapHost } from './nmapParser';
+import type { HostAnnotation } from './annotations';
 
 export interface HostSearchMatch {
   matches: boolean;
@@ -6,7 +7,11 @@ export interface HostSearchMatch {
   reasons: string[];
 }
 
-export function matchHostQuery(host: NmapHost, rawQuery: string): HostSearchMatch {
+export function matchHostQuery(
+  host: NmapHost,
+  rawQuery: string,
+  annotation?: HostAnnotation
+): HostSearchMatch {
   const query = rawQuery.trim().toLowerCase();
   if (!query) {
     return { matches: true, matchedPortIds: [], reasons: [] };
@@ -14,6 +19,18 @@ export function matchHostQuery(host: NmapHost, rawQuery: string): HostSearchMatc
 
   const reasons: string[] = [];
   const matchedPortIds: number[] = [];
+
+  if (annotation?.customName?.toLowerCase().includes(query)) {
+    reasons.push('Custom Name');
+  }
+
+  if (annotation?.notes?.toLowerCase().includes(query)) {
+    reasons.push('Notes');
+  }
+
+  if (annotation?.categoryOverride?.toLowerCase().includes(query)) {
+    reasons.push('Category');
+  }
 
   if (
     host.ip.toLowerCase().includes(query) ||

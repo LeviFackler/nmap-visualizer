@@ -1,21 +1,33 @@
 import { memo } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck, StickyNote } from 'lucide-react';
 import type { HostNodeData } from '../../utils/graphLayout';
 import { DeviceIcon, getDeviceMeta } from '../DeviceIcon';
 
 function HostNodeComponent({ data }: NodeProps) {
-  const { host, density, isSelected, isDimmed, isHighlighted, matchBadge, inGroup } =
-    data as HostNodeData;
+  const {
+    host,
+    annotation,
+    density,
+    isSelected,
+    isDimmed,
+    isHighlighted,
+    matchBadge,
+    inGroup,
+  } = data as HostNodeData;
   const meta = getDeviceMeta(host.deviceType);
   const topOs = host.osMatches[0];
+  const customName = annotation?.customName?.trim() || undefined;
+  const notes = annotation?.notes?.trim() || undefined;
 
   if (density === 'compact') {
     const tooltip = [
+      customName,
       host.ip,
       host.hostname,
       topOs?.name ?? host.vendor ?? meta.label,
       `${host.openPortCount} open ports`,
+      notes ? `Note: ${notes}` : undefined,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -24,7 +36,7 @@ function HostNodeComponent({ data }: NodeProps) {
       <div
         title={tooltip}
         className={[
-          'nmap-host-card nmap-host-compact group relative flex h-[46px] w-[206px] items-center justify-between gap-2 rounded-lg border bg-slate-900/95 px-2.5 backdrop-blur-md transition-[opacity,transform] duration-200 select-none cursor-pointer',
+          'nmap-host-card nmap-host-compact group relative flex h-[46px] w-[206px] items-center justify-between gap-1.5 rounded-lg border bg-slate-900/95 px-2.5 backdrop-blur-md transition-[opacity,transform] duration-200 select-none cursor-grab active:cursor-grabbing',
           isSelected
             ? 'border-cyan-400 shadow-[0_0_0_2px_rgba(34,211,238,0.28),0_6px_16px_rgba(0,0,0,0.55)]'
             : isHighlighted
@@ -51,30 +63,57 @@ function HostNodeComponent({ data }: NodeProps) {
             <DeviceIcon deviceType={host.deviceType} className="h-3.5 w-3.5" />
           </div>
           <div className="min-w-0 leading-tight">
-            <div className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-              <span className="nmap-primary-text truncate font-mono text-xs font-semibold text-slate-100">
-                {host.ip}
-              </span>
-            </div>
-            {host.hostname && (
-              <div className="nmap-secondary-text truncate text-[10px] text-slate-400">
-                {host.hostname}
-              </div>
+            {customName ? (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                  <span className="nmap-primary-text truncate text-[11px] font-semibold text-slate-100">
+                    {customName}
+                  </span>
+                </div>
+                <div className="nmap-secondary-text truncate font-mono text-[10px] text-slate-400">
+                  {host.ip}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                  <span className="nmap-primary-text truncate font-mono text-xs font-semibold text-slate-100">
+                    {host.ip}
+                  </span>
+                </div>
+                {host.hostname && (
+                  <div className="nmap-secondary-text truncate text-[10px] text-slate-400">
+                    {host.hostname}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
 
-        <span
-          className={[
-            'shrink-0 whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold',
-            host.openPortCount > 0
-              ? 'nmap-open-badge border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
-              : 'nmap-open-badge-empty border-slate-700 bg-slate-800/80 text-slate-400',
-          ].join(' ')}
-        >
-          {host.openPortCount}p
-        </span>
+        <div className="flex items-center gap-1 shrink-0">
+          {notes && (
+            <span
+              className="nmap-note-badge flex h-5 w-5 items-center justify-center rounded border border-amber-500/35 bg-amber-500/15 text-amber-300"
+              title={notes}
+              aria-label="Has device notes"
+            >
+              <StickyNote className="h-3 w-3" />
+            </span>
+          )}
+          <span
+            className={[
+              'whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold',
+              host.openPortCount > 0
+                ? 'nmap-open-badge border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                : 'nmap-open-badge-empty border-slate-700 bg-slate-800/80 text-slate-400',
+            ].join(' ')}
+          >
+            {host.openPortCount}p
+          </span>
+        </div>
 
         <Handle
           type="source"
@@ -96,7 +135,7 @@ function HostNodeComponent({ data }: NodeProps) {
   return (
     <div
       className={[
-        'nmap-host-card group relative w-[292px] rounded-xl border bg-slate-900/95 backdrop-blur-md transition-[opacity,transform] duration-200 select-none cursor-pointer',
+        'nmap-host-card group relative w-[292px] rounded-xl border bg-slate-900/95 backdrop-blur-md transition-[opacity,transform] duration-200 select-none cursor-grab active:cursor-grabbing',
         isSelected
           ? 'border-cyan-400 shadow-[0_0_0_2px_rgba(34,211,238,0.28),0_12px_32px_rgba(0,0,0,0.65)]'
           : isHighlighted
@@ -125,32 +164,66 @@ function HostNodeComponent({ data }: NodeProps) {
             <DeviceIcon deviceType={host.deviceType} className="h-4.5 w-4.5" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
-              <span className="nmap-primary-text truncate font-mono text-[13px] font-semibold tracking-tight text-slate-100">
-                {host.ip}
-              </span>
-            </div>
-            <p
-              className="nmap-secondary-text truncate text-xs text-slate-400"
-              title={host.hostname ?? meta.label}
-            >
-              {host.hostname ?? meta.label}
-            </p>
+            {customName ? (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+                  <span
+                    className="nmap-primary-text truncate text-[13px] font-semibold tracking-tight text-slate-100"
+                    title={customName}
+                  >
+                    {customName}
+                  </span>
+                </div>
+                <p
+                  className="nmap-secondary-text truncate font-mono text-[11px] text-slate-400"
+                  title={host.hostname ? `${host.ip} · ${host.hostname}` : host.ip}
+                >
+                  {host.ip}
+                  {host.hostname ? ` · ${host.hostname}` : ''}
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+                  <span className="nmap-primary-text truncate font-mono text-[13px] font-semibold tracking-tight text-slate-100">
+                    {host.ip}
+                  </span>
+                </div>
+                <p
+                  className="nmap-secondary-text truncate text-xs text-slate-400"
+                  title={host.hostname ?? meta.label}
+                >
+                  {host.hostname ?? meta.label}
+                </p>
+              </>
+            )}
           </div>
         </div>
 
-        {/* Open ports badge */}
-        <div
-          className={[
-            'shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold',
-            host.openPortCount > 0
-              ? 'nmap-open-badge border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
-              : 'nmap-open-badge-empty border-slate-700 bg-slate-800/80 text-slate-400',
-          ].join(' ')}
-          title={`${host.openPortCount} open port${host.openPortCount === 1 ? '' : 's'}`}
-        >
-          {host.openPortCount} {host.openPortCount === 1 ? 'port' : 'ports'}
+        {/* Right badges: optional note badge + open ports badge */}
+        <div className="flex items-center gap-1 shrink-0">
+          {notes && (
+            <span
+              className="nmap-note-badge flex h-5.5 w-5.5 items-center justify-center rounded-md border border-amber-500/35 bg-amber-500/15 text-amber-300"
+              title={notes}
+              aria-label="Has device notes"
+            >
+              <StickyNote className="h-3 w-3" />
+            </span>
+          )}
+          <div
+            className={[
+              'whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold',
+              host.openPortCount > 0
+                ? 'nmap-open-badge border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                : 'nmap-open-badge-empty border-slate-700 bg-slate-800/80 text-slate-400',
+            ].join(' ')}
+            title={`${host.openPortCount} open port${host.openPortCount === 1 ? '' : 's'}`}
+          >
+            {host.openPortCount} {host.openPortCount === 1 ? 'port' : 'ports'}
+          </div>
         </div>
       </div>
 

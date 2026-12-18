@@ -4,10 +4,11 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { NmapHost, ParsedNmapScan } from './nmapParser';
 import {
-  classifyHost,
+  classifyHostWithOverride,
   getCategoriesForMode,
   type GroupingMode,
 } from './hostClassifier';
+import type { HostAnnotationsMap } from './annotations';
 import { getSubnetLabel } from './graphLayout';
 
 export type ExportTheme = 'print' | 'dark';
@@ -86,15 +87,17 @@ export function formatHostOpenPortsSummary(host: NmapHost): string {
 
 export function buildHostInventoryRows(
   hosts: NmapHost[],
-  groupingMode: GroupingMode = 'role'
+  groupingMode: GroupingMode = 'role',
+  annotations: HostAnnotationsMap = {}
 ): string[][] {
   const decorated = hosts.map((host) => {
+    const ann = annotations[host.ip];
     if (groupingMode === 'flat') {
       const subnet = getSubnetLabel(host.ip);
-      return { host, sortOrder: 0, categoryLabel: subnet };
+      return { host, ann, sortOrder: 0, categoryLabel: subnet };
     }
-    const cat = classifyHost(host, groupingMode);
-    return { host, sortOrder: cat.order, categoryLabel: cat.shortLabel };
+    const cat = classifyHostWithOverride(host, groupingMode, ann).category;
+    return { host, ann, sortOrder: cat.order, categoryLabel: cat.shortLabel };
   });
 
   decorated.sort((a, b) => {
@@ -104,9 +107,15 @@ export function buildHostInventoryRows(
     return compareIpStrings(a.host.ip, b.host.ip);
   });
 
-  return decorated.map(({ host, categoryLabel }) => {
+  return decorated.map(({ host, ann, categoryLabel }) => {
     const ipCell = host.ipv4 && host.ipv6 ? `${host.ipv4}\n${host.ipv6}` : host.ip;
-    const hostnameCell = host.hostname ?? '—';
+    const customName = ann?.customName?.trim();
+    let nameHostCell = host.hostname ?? '—';
+    if (customName && host.hostname) {
+      nameHostCell = `${customName}\n(${host.hostname})`;
+    } else if (customName) {
+      nameHostCell = customName;
+    }
 
     let macVendorCell = '—';
     if (host.mac && host.vendor) {
@@ -123,8 +132,17 @@ export function buildHostInventoryRows(
       : 'Unknown / Not detected';
 
     const portsCell = formatHostOpenPortsSummary(host);
+    const notesCell = ann?.notes?.trim() || '—';
 
-    return [categoryLabel, ipCell, hostnameCell, macVendorCell, osCell, portsCell];
+    return [
+      categoryLabel,
+      ipCell,
+      nameHostCell,
+      macVendorCell,
+      osCell,
+      portsCell,
+      notesCell,
+    ];
   });
 }
 
@@ -265,7 +283,8 @@ export async function exportAuditPdf(
   scan: ParsedNmapScan,
   scanLabel: string | undefined,
   theme: ExportTheme,
-  groupingMode: GroupingMode = 'role'
+  groupingMode: GroupingMode = 'role',
+  annotations: HostAnnotationsMap = {}
 ): Promise<string> {
   const captured = await captureTopologyToPng(containerEl, nodes, theme, 2.5);
   const filename = buildExportFilename(scan.metadata.startStr, 'pdf');
@@ -470,28 +489,30 @@ export async function exportAuditPdf(
     55
   );
 
-  const inventoryRows = buildHostInventoryRows(scan.hosts, groupingMode);
+  const inventoryRows = buildHostInventoryRows(scan.hosts, groupingMode, annotations);
   const categoryColHeading = groupingMode === 'flat' ? 'Subnet' : 'Category';
 
   autoTable(doc, {
     startY: 68,
     margin: { left: marginX, right: marginX, bottom: 38 },
+    rowPageBreak: 'avoid',
     head: [
       [
         categoryColHeading,
         'IP Address',
-        'Hostname',
+        'Name / Hostname',
         'MAC & Vendor',
         'Top OS Guess',
         'Open Ports & Services',
+        'Notes',
       ],
     ],
     body: inventoryRows,
     theme: 'grid',
     styles: {
       font: 'helvetica',
-      fontSize: 8,
-      cellPadding: 5,
+      fontSize: 7.8,
+      cellPadding: 4.5,
       textColor: [15, 23, 42],
       lineColor: [226, 232, 240],
       lineWidth: 0.5,
@@ -502,18 +523,19 @@ export async function exportAuditPdf(
       fillColor: [15, 23, 42],
       textColor: [248, 250, 252],
       fontStyle: 'bold',
-      fontSize: 8.5,
+      fontSize: 8,
     },
     alternateRowStyles: {
       fillColor: [248, 250, 252],
     },
     columnStyles: {
-      0: { cellWidth: 84, fontStyle: 'bold', textColor: [30, 41, 59] },
-      1: { cellWidth: 118, font: 'courier', fontStyle: 'bold', fontSize: 7.8 },
-      2: { cellWidth: 116 },
-      3: { cellWidth: 132 },
-      4: { cellWidth: 138 },
-      5: { cellWidth: 'auto', font: 'courier', fontSize: 7.8 },
+      0: { cellWidth: 74, fontStyle: 'bold', textColor: [30, 41, 59] },
+      1: { cellWidth: 96, font: 'courier', fontStyle: 'bold', fontSize: 7.5 },
+      2: { cellWidth: 112 },
+      3: { cellWidth: 108 },
+      4: { cellWidth: 112 },
+      5: { cellWidth: 146, font: 'courier', fontSize: 7.4 },
+      6: { cellWidth: 'auto' },
     },
   });
 

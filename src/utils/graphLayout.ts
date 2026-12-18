@@ -2,16 +2,18 @@ import dagre from 'dagre';
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import { getIpv4Subnet24, type NmapHost, type ParsedNmapScan } from './nmapParser';
 import {
-  classifyHost,
+  classifyHostWithOverride,
   type CategoryMeta,
   type GroupingMode,
 } from './hostClassifier';
+import type { HostAnnotation, HostAnnotationsMap } from './annotations';
 
 export type LayoutMode = 'hierarchical' | 'radial';
 export type DensityMode = 'detailed' | 'compact';
 
 export interface HostNodeData extends Record<string, unknown> {
   host: NmapHost;
+  annotation?: HostAnnotation;
   density: DensityMode;
   inGroup?: boolean;
   isSelected: boolean;
@@ -42,6 +44,7 @@ export interface GroupNodeData extends Record<string, unknown> {
   openPortCount: number;
   collapsed: boolean;
   isDimmed: boolean;
+  isDropTarget?: boolean;
   matchingCount?: number;
   onToggleCollapse?: (groupId: string) => void;
 }
@@ -57,6 +60,7 @@ export interface TopologyLayoutOptions {
   groupingMode: GroupingMode;
   densityMode: DensityMode;
   collapsedGroupIds?: ReadonlySet<string>;
+  annotations?: HostAnnotationsMap;
 }
 
 const CARD_DIMS: Record<DensityMode, { width: number; height: number; gapX: number; gapY: number }> = {
@@ -275,7 +279,7 @@ function buildGroupedTopologyGraph(
   scan: ParsedNmapScan,
   options: TopologyLayoutOptions
 ): { nodes: TopologyNode[]; edges: Edge[] } {
-  const { layoutMode, groupingMode, densityMode } = options;
+  const { layoutMode, groupingMode, densityMode, annotations } = options;
   const collapsedSet = options.collapsedGroupIds ?? new Set<string>();
   const cardDims = CARD_DIMS[densityMode];
 
@@ -337,10 +341,10 @@ function buildGroupedTopologyGraph(
     const subnetId = `subnet-${subnet}`;
     const totalSubnetOpenPorts = hostsInSubnet.reduce((s, h) => s + h.openPortCount, 0);
 
-    // Bucket hosts in this subnet by active grouping mode
+    // Bucket hosts in this subnet by active grouping mode (respecting user overrides)
     const categoryBuckets = new Map<string, { meta: CategoryMeta; hosts: NmapHost[] }>();
     for (const host of hostsInSubnet) {
-      const cat = classifyHost(host, groupingMode);
+      const cat = classifyHostWithOverride(host, groupingMode, annotations?.[host.ip]).category;
       const existing = categoryBuckets.get(cat.key);
       if (existing) {
         existing.hosts.push(host);
@@ -505,6 +509,7 @@ function buildGroupedTopologyGraph(
         position: { x: absX, y: absY },
         width: spec.width,
         height: spec.height,
+        zIndex: 0,
         style: { width: spec.width, height: spec.height },
         data: {
           groupId: spec.groupId,
@@ -514,6 +519,7 @@ function buildGroupedTopologyGraph(
           openPortCount: spec.openPortCount,
           collapsed: spec.collapsed,
           isDimmed: false,
+          isDropTarget: false,
         },
       });
 
@@ -545,12 +551,13 @@ function buildGroupedTopologyGraph(
             id: host.id,
             type: 'hostNode',
             parentId: spec.groupId,
-            extent: 'parent',
             position: { x: child.x, y: child.y },
             width: cardDims.width,
             height: cardDims.height,
+            zIndex: 10,
             data: {
               host,
+              annotation: annotations?.[host.ip],
               density: densityMode,
               inGroup: true,
               isSelected: false,
@@ -606,8 +613,10 @@ function buildGroupedTopologyGraph(
                 position: { x: Math.round(baseX), y: Math.round(cursorY) },
                 width: cardDims.width,
                 height: cardDims.height,
+                zIndex: 10,
                 data: {
                   host,
+                  annotation: annotations?.[host.ip],
                   density: densityMode,
                   inGroup: false,
                   isSelected: false,
@@ -662,7 +671,7 @@ function buildFlatTopologyGraph(
   scan: ParsedNmapScan,
   options: TopologyLayoutOptions
 ): { nodes: TopologyNode[]; edges: Edge[] } {
-  const { layoutMode, densityMode } = options;
+  const { layoutMode, densityMode, annotations } = options;
   const cardDims = CARD_DIMS[densityMode];
   const nodes: TopologyNode[] = [];
   const edges: Edge[] = [];
@@ -681,6 +690,7 @@ function buildFlatTopologyGraph(
       height: cardDims.height,
       data: {
         host,
+        annotation: annotations?.[host.ip],
         density: densityMode,
         inGroup: false,
         isSelected: false,

@@ -2,7 +2,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
 import { parseNmapXml, type ParsedNmapScan } from './utils/nmapParser';
 import type { DensityMode, LayoutMode } from './utils/graphLayout';
-import type { GroupingMode } from './utils/hostClassifier';
+import {
+  classifyHost,
+  getOverrideValueForCategory,
+  type CategoryMeta,
+  type GroupingMode,
+} from './utils/hostClassifier';
+import {
+  updateHostAnnotation,
+  type HostAnnotation,
+  type HostAnnotationsMap,
+} from './utils/annotations';
+import {
+  createProjectSnapshot,
+  downloadProjectFile,
+  loadWorkspaceFromLocalStorage,
+  parseProjectFile,
+  saveWorkspaceToLocalStorage,
+} from './utils/projectStorage';
 import { matchHostQuery } from './utils/searchFilter';
 import {
   exportAuditPdf,
@@ -18,22 +35,66 @@ import { HostDetailsDrawer } from './components/HostDetailsDrawer';
 const AUTO_COMPACT_HOST_THRESHOLD = 25;
 
 export function App() {
-  const [scan, setScan] = useState<ParsedNmapScan | null>(null);
-  const [scanLabel, setScanLabel] = useState<string | undefined>(undefined);
-  const [layoutMode, setLayoutMode] = useState<LayoutMode>('hierarchical');
-  const [groupingMode, setGroupingMode] = useState<GroupingMode>('role');
-  const [densityMode, setDensityMode] = useState<DensityMode>('detailed');
-  const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<string>>(() => new Set());
+  const initialSaved = useMemo(() => loadWorkspaceFromLocalStorage(), []);
+
+  const [scan, setScan] = useState<ParsedNmapScan | null>(() =>
+    initialSaved ? { metadata: initialSaved.metadata, hosts: initialSaved.hosts } : null
+  );
+  const [scanLabel, setScanLabel] = useState<string | undefined>(
+    () => initialSaved?.scanLabel
+  );
+  const [annotations, setAnnotations] = useState<HostAnnotationsMap>(
+    () => initialSaved?.annotations ?? {}
+  );
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>(
+    () => initialSaved?.viewSettings.layoutMode ?? 'hierarchical'
+  );
+  const [groupingMode, setGroupingMode] = useState<GroupingMode>(
+    () => initialSaved?.viewSettings.groupBy ?? 'role'
+  );
+  const [densityMode, setDensityMode] = useState<DensityMode>(
+    () => initialSaved?.viewSettings.density ?? 'detailed'
+  );
+  const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<string>>(
+    () => new Set(initialSaved?.viewSettings.collapsedGroupIds ?? [])
+  );
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedHostId, setSelectedHostId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [exportSuccess, setExportSuccess] = useState<string | null>(null);
+  const [statusToast, setStatusToast] = useState<string | null>(null);
   const [exportTheme, setExportTheme] = useState<ExportTheme>('print');
   const [isExporting, setIsExporting] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
   const dragCounterRef = useRef(0);
   const mapExportRef = useRef<NetworkMapExportHandle | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setStatusToast(message);
+    window.setTimeout(() => {
+      setStatusToast((curr) => (curr === message ? null : curr));
+    }, 3800);
+  }, []);
+
+  // Debounced auto-save of the active workspace to localStorage as crash/refresh safety net
+  useEffect(() => {
+    if (!scan) return;
+    const timer = window.setTimeout(() => {
+      const snapshot = createProjectSnapshot({
+        scan,
+        scanLabel,
+        annotations,
+        groupBy: groupingMode,
+        density: densityMode,
+        layoutMode,
+        collapsedGroupIds,
+      });
+      saveWorkspaceToLocalStorage(snapshot);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [scan, scanLabel, annotations, groupingMode, densityMode, layoutMode, collapsedGroupIds]);
 
   const loadXmlContent = useCallback((xmlText: string, label: string) => {
     try {
@@ -47,6 +108,8 @@ export function App() {
       setErrorMessage(null);
       setScan(parsed);
       setScanLabel(label);
+      setAnnotations({});
+      setHasUnsavedChanges(false);
       setSelectedHostId(null);
       setSearchQuery('');
       setCollapsedGroupIds(new Set());
@@ -60,16 +123,53 @@ export function App() {
     }
   }, []);
 
+  const loadProjectContent = useCallback(
+    (jsonText: string, filename: string) => {
+      try {
+        const project = parseProjectFile(jsonText);
+        if (project.hosts.length === 0) {
+          setErrorMessage(
+            `Loaded "${filename}", but no hosts were found in this project file.`
+          );
+          return;
+        }
+        setErrorMessage(null);
+        setScan({ metadata: project.metadata, hosts: project.hosts });
+        setScanLabel(project.scanLabel ?? filename);
+        setAnnotations(project.annotations);
+        setGroupingMode(project.viewSettings.groupBy);
+        setDensityMode(project.viewSettings.density);
+        setLayoutMode(project.viewSettings.layoutMode ?? 'hierarchical');
+        setCollapsedGroupIds(new Set(project.viewSettings.collapsedGroupIds ?? []));
+        setHasUnsavedChanges(false);
+        setSelectedHostId(null);
+        setSearchQuery('');
+        showToast(`Loaded project ${filename}`);
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Failed to load NetMap project JSON.'
+        );
+      }
+    },
+    [showToast]
+  );
+
   const handleFileSelected = useCallback(
     async (file: File) => {
       try {
         const text = await file.text();
-        loadXmlContent(text, file.name);
+        const isJson =
+          file.name.toLowerCase().endsWith('.json') || text.trimStart().startsWith('{');
+        if (isJson) {
+          loadProjectContent(text, file.name);
+        } else {
+          loadXmlContent(text, file.name);
+        }
       } catch {
         setErrorMessage(`Could not read file "${file.name}".`);
       }
     },
-    [loadXmlContent]
+    [loadProjectContent, loadXmlContent]
   );
 
   const handleLoadSample = useCallback(() => {
@@ -94,12 +194,64 @@ export function App() {
     });
   }, []);
 
-  const showExportToast = useCallback((message: string) => {
-    setExportSuccess(message);
-    window.setTimeout(() => {
-      setExportSuccess((curr) => (curr === message ? null : curr));
-    }, 4000);
-  }, []);
+  const handleUpdateAnnotation = useCallback(
+    (hostIp: string, patch: Partial<HostAnnotation>) => {
+      setAnnotations((prev) => updateHostAnnotation(prev, hostIp, patch));
+      setHasUnsavedChanges(true);
+    },
+    []
+  );
+
+  const handleRecategorizeHost = useCallback(
+    (hostIp: string, targetCategory: CategoryMeta) => {
+      const host = scan?.hosts.find((h) => h.ip === hostIp);
+      const effectiveMode: GroupingMode = groupingMode === 'os' ? 'os' : 'role';
+      const autoCat = host ? classifyHost(host, effectiveMode) : null;
+      const nextOverride =
+        autoCat && autoCat.key === targetCategory.key
+          ? undefined
+          : getOverrideValueForCategory(targetCategory);
+
+      setAnnotations((prev) =>
+        updateHostAnnotation(prev, hostIp, { categoryOverride: nextOverride })
+      );
+      setHasUnsavedChanges(true);
+      showToast(`Moved ${hostIp} → ${targetCategory.label}`);
+    },
+    [scan, groupingMode, showToast]
+  );
+
+  const handleSaveProject = useCallback(() => {
+    if (!scan) return;
+    try {
+      const snapshot = createProjectSnapshot({
+        scan,
+        scanLabel,
+        annotations,
+        groupBy: groupingMode,
+        density: densityMode,
+        layoutMode,
+        collapsedGroupIds,
+      });
+      const filename = downloadProjectFile(snapshot);
+      saveWorkspaceToLocalStorage(snapshot);
+      setHasUnsavedChanges(false);
+      showToast(`Saved ${filename}`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? `Could not save project: ${err.message}` : 'Failed to save project.'
+      );
+    }
+  }, [
+    scan,
+    scanLabel,
+    annotations,
+    groupingMode,
+    densityMode,
+    layoutMode,
+    collapsedGroupIds,
+    showToast,
+  ]);
 
   const handleExportPng = useCallback(async () => {
     if (!scan || isExporting) return;
@@ -114,7 +266,7 @@ export function App() {
     setErrorMessage(null);
     try {
       const filename = await exportTopologyPng(container, nodes, scan, exportTheme);
-      showExportToast(`Exported ${filename}`);
+      showToast(`Exported ${filename}`);
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? `PNG export failed: ${err.message}` : 'PNG export failed.'
@@ -122,7 +274,7 @@ export function App() {
     } finally {
       setIsExporting(false);
     }
-  }, [scan, isExporting, exportTheme, showExportToast]);
+  }, [scan, isExporting, exportTheme, showToast]);
 
   const handleExportPdf = useCallback(async () => {
     if (!scan || isExporting) return;
@@ -142,9 +294,10 @@ export function App() {
         scan,
         scanLabel,
         exportTheme,
-        groupingMode
+        groupingMode,
+        annotations
       );
-      showExportToast(`Exported ${filename}`);
+      showToast(`Exported ${filename}`);
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? `PDF export failed: ${err.message}` : 'PDF export failed.'
@@ -152,7 +305,7 @@ export function App() {
     } finally {
       setIsExporting(false);
     }
-  }, [scan, scanLabel, isExporting, exportTheme, groupingMode, showExportToast]);
+  }, [scan, scanLabel, isExporting, exportTheme, groupingMode, annotations, showToast]);
 
   // Global drag-and-drop listeners across the viewport
   useEffect(() => {
@@ -207,8 +360,10 @@ export function App() {
   const matchingHostCount = useMemo(() => {
     if (!scan) return 0;
     if (!searchQuery.trim()) return scan.hosts.length;
-    return scan.hosts.filter((h) => matchHostQuery(h, searchQuery).matches).length;
-  }, [scan, searchQuery]);
+    return scan.hosts.filter((h) =>
+      matchHostQuery(h, searchQuery, annotations[h.ip]).matches
+    ).length;
+  }, [scan, searchQuery, annotations]);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
@@ -230,23 +385,25 @@ export function App() {
         hasScan={Boolean(scan)}
         scanLabel={scanLabel}
         isExporting={isExporting}
+        hasUnsavedChanges={hasUnsavedChanges}
+        onSaveProject={handleSaveProject}
         exportTheme={exportTheme}
         onExportThemeChange={setExportTheme}
         onExportPng={() => void handleExportPng()}
         onExportPdf={() => void handleExportPdf()}
       />
 
-      {/* Export success toast */}
-      {exportSuccess && (
+      {/* Status toast */}
+      {statusToast && (
         <div
           role="status"
           className="fixed bottom-16 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-emerald-500/40 bg-slate-900/95 px-3.5 py-2 text-xs text-emerald-200 shadow-xl backdrop-blur-md"
         >
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-          <span className="font-mono">{exportSuccess}</span>
+          <span className="font-mono">{statusToast}</span>
           <button
             type="button"
-            onClick={() => setExportSuccess(null)}
+            onClick={() => setStatusToast(null)}
             className="ml-1 rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 cursor-pointer"
             aria-label="Dismiss notification"
           >
@@ -281,11 +438,13 @@ export function App() {
         {scan ? (
           <NetworkMap
             scan={scan}
+            annotations={annotations}
             layoutMode={layoutMode}
             groupingMode={groupingMode}
             densityMode={densityMode}
             collapsedGroupIds={collapsedGroupIds}
             onToggleGroupCollapse={handleToggleGroupCollapse}
+            onRecategorizeHost={handleRecategorizeHost}
             searchQuery={searchQuery}
             selectedHostId={selectedHostId}
             onSelectHost={setSelectedHostId}
@@ -301,6 +460,9 @@ export function App() {
 
         <HostDetailsDrawer
           host={selectedHost}
+          annotation={selectedHost ? annotations[selectedHost.ip] : undefined}
+          groupingMode={groupingMode}
+          onUpdateAnnotation={handleUpdateAnnotation}
           onClose={() => setSelectedHostId(null)}
         />
       </main>

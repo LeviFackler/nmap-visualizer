@@ -3,7 +3,17 @@ import { getIpv4Subnet24, parseNmapXml } from '../nmapParser';
 import { generateEnterpriseSampleXml, SAMPLE_NMAP_XML } from '../../data/sampleScan';
 import { buildTopologyGraph } from '../graphLayout';
 import { matchHostQuery } from '../searchFilter';
-import { classifyByDeviceRole, classifyByOsFamily } from '../hostClassifier';
+import {
+  classifyByDeviceRole,
+  classifyByOsFamily,
+  classifyHostWithOverride,
+} from '../hostClassifier';
+import { updateHostAnnotation, type HostAnnotationsMap } from '../annotations';
+import {
+  buildProjectFilename,
+  createProjectSnapshot,
+  parseProjectFile,
+} from '../projectStorage';
 import {
   buildExportFilename,
   buildHostInventoryRows,
@@ -245,5 +255,82 @@ describe('exportReport helpers', () => {
     // Verify open ports formatting excludes filtered ports (e.g. 5432 on web-prod-01)
     expect(rows[3][5]).toContain('443/tcp (https)');
     expect(rows[3][5]).not.toContain('5432');
+    expect(rows[3][6]).toBe('—');
+  });
+
+  it('merges customName, notes, and categoryOverride into search, layout, and PDF rows', () => {
+    const parsed = parseNmapXml(generateEnterpriseSampleXml());
+    let annotations: HostAnnotationsMap = {};
+
+    // Recategorize an Unclassified host (10.10.20.241) into Network Infrastructure with custom name & notes
+    annotations = updateHostAnnotation(annotations, '10.10.20.241', {
+      customName: 'Aruba Switch - Core',
+      notes: 'Upstairs IT closet next to north side public bathroom',
+      categoryOverride: 'Network Infrastructure',
+    });
+
+    const targetHost = parsed.hosts.find((h) => h.ip === '10.10.20.241')!;
+    const classified = classifyHostWithOverride(targetHost, 'role', annotations['10.10.20.241']);
+    expect(classified.category.key).toBe('infrastructure');
+    expect(classified.isOverridden).toBe(true);
+
+    // Search finds the host via customName and notes
+    expect(matchHostQuery(targetHost, 'Aruba Switch', annotations['10.10.20.241']).matches).toBe(
+      true
+    );
+    expect(matchHostQuery(targetHost, 'IT closet', annotations['10.10.20.241']).matches).toBe(
+      true
+    );
+
+    // Layout moves host from Unclassified (4 -> 3) into Network Infrastructure (4 -> 5)
+    const graph = buildTopologyGraph(parsed, {
+      layoutMode: 'hierarchical',
+      groupingMode: 'role',
+      densityMode: 'compact',
+      annotations,
+    });
+    const infraGroup = graph.nodes.find((n) => n.id === 'group-10.10.20.0/24-infrastructure');
+    const otherGroup = graph.nodes.find((n) => n.id === 'group-10.10.20.0/24-other');
+    expect(infraGroup?.type === 'groupNode' && infraGroup.data.hostCount).toBe(5);
+    expect(otherGroup?.type === 'groupNode' && otherGroup.data.hostCount).toBe(3);
+
+    // PDF rows place overridden host in Infrastructure with custom name and notes
+    const rows = buildHostInventoryRows(parsed.hosts, 'role', annotations);
+    const pdfRow = rows.find((r) => r[1] === '10.10.20.241');
+    expect(pdfRow?.[0]).toBe('Infrastructure');
+    expect(pdfRow?.[2]).toBe('Aruba Switch - Core');
+    expect(pdfRow?.[6]).toBe('Upstairs IT closet next to north side public bathroom');
+  });
+
+  it('serializes and reloads .nmapviz.json project files cleanly', () => {
+    const parsed = parseNmapXml(SAMPLE_NMAP_XML);
+    const annotations = updateHostAnnotation({}, '192.168.10.1', {
+      customName: 'HQ Edge Router',
+      notes: 'Rack A1',
+    });
+
+    const snapshot = createProjectSnapshot({
+      scan: parsed,
+      scanLabel: 'corp-lan-scan.xml',
+      annotations,
+      groupBy: 'role',
+      density: 'detailed',
+      layoutMode: 'hierarchical',
+      collapsedGroupIds: new Set(['group-192.168.10.0/24-servers']),
+    });
+
+    expect(buildProjectFilename(parsed.metadata.startStr)).toBe(
+      'network-map-2026-12-17.nmapviz.json'
+    );
+
+    const reloaded = parseProjectFile(JSON.stringify(snapshot));
+    expect(reloaded.schemaVersion).toBe(1);
+    expect(reloaded.hosts).toHaveLength(5);
+    expect(reloaded.annotations['192.168.10.1']?.customName).toBe('HQ Edge Router');
+    expect(reloaded.annotations['192.168.10.1']?.notes).toBe('Rack A1');
+    expect(reloaded.viewSettings.groupBy).toBe('role');
+    expect(reloaded.viewSettings.collapsedGroupIds).toEqual([
+      'group-192.168.10.0/24-servers',
+    ]);
   });
 });

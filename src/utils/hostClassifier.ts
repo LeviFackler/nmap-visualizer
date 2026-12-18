@@ -1,4 +1,5 @@
 import type { NmapHost } from './nmapParser';
+import type { HostAnnotation } from './annotations';
 
 export type GroupingMode = 'role' | 'os' | 'flat';
 
@@ -440,4 +441,68 @@ export function classifyHost(host: NmapHost, mode: GroupingMode): CategoryMeta {
 export function getCategoriesForMode(mode: GroupingMode): CategoryMeta[] {
   const source = mode === 'os' ? OS_CATEGORIES : ROLE_CATEGORIES;
   return Object.values(source).sort((a, b) => a.order - b.order);
+}
+
+export function getOverrideValueForCategory(category: CategoryMeta): string {
+  if (category.key === 'other') return 'Unclassified';
+  return category.label;
+}
+
+export function resolveCategoryOverride(
+  override: string | undefined,
+  mode: GroupingMode
+): CategoryMeta | null {
+  if (!override || !override.trim()) return null;
+  const normalized = override.trim().toLowerCase();
+  const categories = getCategoriesForMode(mode);
+
+  for (const cat of categories) {
+    if (
+      cat.key.toLowerCase() === normalized ||
+      cat.label.toLowerCase() === normalized ||
+      cat.shortLabel.toLowerCase() === normalized
+    ) {
+      return cat;
+    }
+  }
+
+  // Friendly aliases (e.g. "Unclassified" -> other)
+  if (mode !== 'os') {
+    if (normalized === 'unclassified' || normalized === 'unclassified / other') {
+      return ROLE_CATEGORIES.other;
+    }
+    if (normalized === 'printers' || normalized === 'iot') {
+      return ROLE_CATEGORIES.printers_iot;
+    }
+  } else {
+    if (normalized === 'linux' || normalized === 'unix') {
+      return OS_CATEGORIES.linux_unix;
+    }
+    if (normalized === 'unknown') {
+      return OS_CATEGORIES.unknown;
+    }
+  }
+
+  return null;
+}
+
+export function classifyHostWithOverride(
+  host: NmapHost,
+  mode: GroupingMode,
+  annotation?: HostAnnotation
+): { category: CategoryMeta; autoCategory: CategoryMeta; isOverridden: boolean } {
+  const autoCategory = classifyHost(host, mode);
+  const overrideCat = resolveCategoryOverride(annotation?.categoryOverride, mode);
+  if (overrideCat) {
+    return {
+      category: overrideCat,
+      autoCategory,
+      isOverridden: overrideCat.key !== autoCategory.key || Boolean(annotation?.categoryOverride),
+    };
+  }
+  return {
+    category: autoCategory,
+    autoCategory,
+    isOverridden: false,
+  };
 }

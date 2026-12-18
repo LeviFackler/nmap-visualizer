@@ -14,7 +14,13 @@ import {
 import type { GroupNodeData } from '../../utils/graphLayout';
 import type { HostCategoryKey } from '../../utils/hostClassifier';
 
-function CategoryIcon({ categoryKey, className = 'h-4 w-4' }: { categoryKey: HostCategoryKey; className?: string }) {
+function CategoryIcon({
+  categoryKey,
+  className = 'h-4 w-4',
+}: {
+  categoryKey: HostCategoryKey;
+  className?: string;
+}) {
   switch (categoryKey) {
     case 'infrastructure':
     case 'network_os':
@@ -44,6 +50,7 @@ function GroupNodeComponent({ data }: NodeProps) {
     openPortCount,
     collapsed,
     isDimmed,
+    isDropTarget,
     matchingCount,
     onToggleCollapse,
   } = data as GroupNodeData;
@@ -53,14 +60,20 @@ function GroupNodeComponent({ data }: NodeProps) {
     onToggleCollapse?.(groupId);
   };
 
+  const dropGlowClasses = isDropTarget
+    ? '!border-cyan-400 ring-2 ring-cyan-400/60 !bg-cyan-500/15 shadow-[0_0_36px_rgba(34,211,238,0.42)]'
+    : '';
+
   if (collapsed) {
     return (
       <div
         data-category={category.key}
+        data-drop-target={isDropTarget ? 'true' : 'false'}
         className={[
-          'nmap-group-card nmap-group-collapsed flex h-full w-full flex-col justify-between rounded-xl border bg-slate-900/92 px-3.5 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md transition-opacity duration-200 select-none',
+          'nmap-group-card nmap-group-collapsed flex h-full w-full flex-col justify-between rounded-xl border bg-slate-900/92 px-3.5 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md transition-all duration-150 select-none',
           category.containerBorder,
-          isDimmed ? 'opacity-30' : 'opacity-100',
+          dropGlowClasses,
+          isDimmed && !isDropTarget ? 'opacity-30' : 'opacity-100',
         ].join(' ')}
       >
         <Handle
@@ -83,14 +96,20 @@ function GroupNodeComponent({ data }: NodeProps) {
                 <span className={`font-mono ${category.badgeText}`}>({hostCount})</span>
               </div>
               <div className="nmap-secondary-text flex items-center gap-2 text-[10px] text-slate-400">
-                <span>
-                  <strong className="font-mono text-emerald-300 nmap-stat-emerald">
-                    {openPortCount}
-                  </strong>{' '}
-                  open ports
-                </span>
-                <span>·</span>
-                <span>Collapsed</span>
+                {isDropTarget ? (
+                  <span className="font-semibold text-cyan-300">Drop to move here</span>
+                ) : (
+                  <>
+                    <span>
+                      <strong className="font-mono text-emerald-300 nmap-stat-emerald">
+                        {openPortCount}
+                      </strong>{' '}
+                      open ports
+                    </span>
+                    <span>·</span>
+                    <span>Collapsed</span>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -119,10 +138,12 @@ function GroupNodeComponent({ data }: NodeProps) {
   return (
     <div
       data-category={category.key}
+      data-drop-target={isDropTarget ? 'true' : 'false'}
       className={[
-        'nmap-group-card h-full w-full rounded-2xl border bg-slate-900/45 shadow-[0_12px_36px_rgba(0,0,0,0.35)] transition-opacity duration-200',
+        'nmap-group-card h-full w-full rounded-2xl border bg-slate-900/45 shadow-[0_12px_36px_rgba(0,0,0,0.35)] transition-all duration-150',
         category.containerBorder,
-        isDimmed ? 'opacity-35' : 'opacity-100',
+        dropGlowClasses,
+        isDimmed && !isDropTarget ? 'opacity-35' : 'opacity-100',
       ].join(' ')}
     >
       <Handle
@@ -134,10 +155,15 @@ function GroupNodeComponent({ data }: NodeProps) {
       {/* Group Header Bar */}
       <div
         data-category={category.key}
-        className={`nmap-group-header flex h-[40px] items-center justify-between gap-2 rounded-t-2xl border-b px-3.5 ${category.headerBg} ${category.headerBorder}`}
+        className={[
+          'nmap-group-header flex h-[40px] items-center justify-between gap-2 rounded-t-2xl border-b px-3.5',
+          isDropTarget
+            ? 'bg-cyan-500/25 border-cyan-400/70'
+            : `${category.headerBg} ${category.headerBorder}`,
+        ].join(' ')}
       >
         <div className="flex items-center gap-2 min-w-0">
-          <span className={`shrink-0 ${category.headerText}`}>
+          <span className={`shrink-0 ${isDropTarget ? 'text-cyan-200' : category.headerText}`}>
             <CategoryIcon categoryKey={category.key} className="h-4 w-4" />
           </span>
           <span className="nmap-primary-text truncate text-xs font-semibold tracking-tight text-slate-100">
@@ -149,6 +175,11 @@ function GroupNodeComponent({ data }: NodeProps) {
           >
             {matchingCount !== undefined ? `${matchingCount}/${hostCount}` : hostCount}
           </span>
+          {isDropTarget && (
+            <span className="shrink-0 rounded-full border border-cyan-400/70 bg-cyan-500/25 px-2 py-0.5 text-[10px] font-semibold text-cyan-100">
+              Drop here
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">

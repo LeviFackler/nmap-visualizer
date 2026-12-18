@@ -8,6 +8,7 @@ import {
   Orbit,
   Radar,
   Rows3,
+  Save,
   Search,
   Sparkles,
   Upload,
@@ -36,6 +37,8 @@ interface TopToolbarProps {
   hasScan: boolean;
   scanLabel?: string;
   isExporting: boolean;
+  hasUnsavedChanges: boolean;
+  onSaveProject: () => void;
   exportTheme: ExportTheme;
   onExportThemeChange: (theme: ExportTheme) => void;
   onExportPng: () => void;
@@ -60,6 +63,8 @@ export function TopToolbar({
   hasScan,
   scanLabel,
   isExporting,
+  hasUnsavedChanges,
+  onSaveProject,
   exportTheme,
   onExportThemeChange,
   onExportPng,
@@ -147,10 +152,10 @@ export function TopToolbar({
           disabled={!hasScan}
           placeholder={
             hasScan
-              ? 'Filter IP, host, port (443), or service...'
-              : 'Load an Nmap XML scan to filter hosts...'
+              ? 'Filter IP, name, notes, port (443), or service...'
+              : 'Load an Nmap XML or .nmapviz.json project...'
           }
-          aria-label="Search hosts by IP, hostname, port, or service"
+          aria-label="Search hosts by IP, custom name, notes, hostname, port, or service"
           className="h-9 w-full rounded-lg border border-slate-800 bg-slate-900/90 pl-9 pr-20 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-500/70 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-50"
         />
         {searchQuery && hasScan && (
@@ -274,6 +279,33 @@ export function TopToolbar({
               </button>
             </div>
 
+            {/* Save Project Button with Unsaved Indicator */}
+            <button
+              type="button"
+              onClick={onSaveProject}
+              title={
+                hasUnsavedChanges
+                  ? 'Save Project (.nmapviz.json) — Unsaved changes'
+                  : 'Save Project (.nmapviz.json)'
+              }
+              className={[
+                'relative flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer',
+                hasUnsavedChanges
+                  ? 'border-amber-500/50 bg-amber-500/10 text-amber-200 hover:border-amber-400/70 hover:bg-amber-500/20'
+                  : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-500/60 hover:bg-slate-800 hover:text-cyan-200',
+              ].join(' ')}
+            >
+              <Save className="h-3.5 w-3.5 text-cyan-400" />
+              <span>Save Project</span>
+              {hasUnsavedChanges && (
+                <span
+                  aria-label="Unsaved changes"
+                  title="Unsaved changes"
+                  className="ml-0.5 h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.95)]"
+                />
+              )}
+            </button>
+
             {/* Export Menu */}
             <ExportMenu
               disabled={!hasScan}
@@ -289,7 +321,7 @@ export function TopToolbar({
         <input
           ref={fileInputRef}
           type="file"
-          accept=".xml,text/xml,application/xml"
+          accept=".xml,.json,text/xml,application/xml,application/json"
           onChange={handleInputChange}
           className="hidden"
         />
@@ -300,7 +332,7 @@ export function TopToolbar({
           className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-500/60 hover:bg-slate-800 hover:text-cyan-200 cursor-pointer"
         >
           <Upload className="h-3.5 w-3.5 text-cyan-400" />
-          <span>Upload XML</span>
+          <span>Upload XML / JSON</span>
         </button>
 
         {/* Split Sample Scan Button */}

@@ -14,9 +14,12 @@ export function DragDropOverlay({ visible }: DropOverlayProps) {
         <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-cyan-500/40 bg-cyan-500/15 text-cyan-300">
           <UploadCloud className="h-7 w-7" />
         </div>
-        <h2 className="text-lg font-semibold text-slate-100">Drop Nmap XML File Here</h2>
+        <h2 className="text-lg font-semibold text-slate-100">
+          Drop Nmap XML or Project JSON Here
+        </h2>
         <p className="max-w-xs text-xs text-slate-400">
-          Parsed locally in your browser using native <code className="font-mono text-cyan-300">DOMParser</code>. No scan data is ever uploaded.
+          Supports Nmap <code className="font-mono text-cyan-300">.xml</code> scans and saved{' '}
+          <code className="font-mono text-emerald-300">.nmapviz.json</code> project files. Everything runs locally in your browser.
         </p>
       </div>
     </div>
@@ -75,7 +78,7 @@ export function EmptyCanvasState({
         <input
           ref={inputRef}
           type="file"
-          accept=".xml,text/xml,application/xml"
+          accept=".xml,.json,text/xml,application/xml,application/json"
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) {
@@ -96,10 +99,11 @@ export function EmptyCanvasState({
             <UploadCloud className="h-5 w-5" />
           </div>
           <div className="text-sm font-medium text-slate-200">
-            Drag &amp; drop an Nmap <code className="font-mono text-cyan-300">.xml</code> file here, or click to browse
+            Drag &amp; drop an Nmap <code className="font-mono text-cyan-300">.xml</code> or saved{' '}
+            <code className="font-mono text-emerald-300">.nmapviz.json</code> file, or click to browse
           </div>
           <p className="text-xs text-slate-500">
-            Supports standard Nmap XML output generated with <code className="font-mono text-slate-400">-oX</code>
+            Supports raw Nmap <code className="font-mono text-slate-400">-oX</code> scans and saved annotated workspaces
           </p>
         </button>
 

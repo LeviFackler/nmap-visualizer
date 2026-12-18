@@ -12,15 +12,27 @@ import {
   Globe,
   HardDrive,
   Network,
+  PencilLine,
+  RotateCcw,
   Search,
   Terminal,
   X,
 } from 'lucide-react';
 import type { NmapHost, NmapScript } from '../utils/nmapParser';
+import type { HostAnnotation } from '../utils/annotations';
+import {
+  classifyHostWithOverride,
+  getCategoriesForMode,
+  getOverrideValueForCategory,
+  type GroupingMode,
+} from '../utils/hostClassifier';
 import { DeviceIcon, getDeviceMeta } from './DeviceIcon';
 
 interface HostDetailsDrawerProps {
   host: NmapHost | null;
+  annotation?: HostAnnotation;
+  groupingMode: GroupingMode;
+  onUpdateAnnotation: (hostIp: string, patch: Partial<HostAnnotation>) => void;
   onClose: () => void;
 }
 
@@ -51,7 +63,13 @@ function getPortStateStyle(state: string): string {
   }
 }
 
-export function HostDetailsDrawer({ host, onClose }: HostDetailsDrawerProps) {
+export function HostDetailsDrawer({
+  host,
+  annotation,
+  groupingMode,
+  onUpdateAnnotation,
+  onClose,
+}: HostDetailsDrawerProps) {
   const [portFilter, setPortFilter] = useState('');
   const [sortField, setSortField] = useState<SortField>('port');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
@@ -177,6 +195,12 @@ export function HostDetailsDrawer({ host, onClose }: HostDetailsDrawerProps) {
   };
 
   const meta = host ? getDeviceMeta(host.deviceType) : null;
+  const effectiveCategoryMode: GroupingMode = groupingMode === 'os' ? 'os' : 'role';
+  const categoryOptions = getCategoriesForMode(effectiveCategoryMode);
+  const categoryInfo = host
+    ? classifyHostWithOverride(host, effectiveCategoryMode, annotation)
+    : null;
+  const customName = annotation?.customName?.trim() || undefined;
 
   return (
     <aside
@@ -199,7 +223,7 @@ export function HostDetailsDrawer({ host, onClose }: HostDetailsDrawerProps) {
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h2 className="truncate font-mono text-base font-semibold text-slate-100">
-                    {host.ip}
+                    {customName ?? host.ip}
                   </h2>
                   <button
                     type="button"
@@ -220,7 +244,16 @@ export function HostDetailsDrawer({ host, onClose }: HostDetailsDrawerProps) {
                   </span>
                 </div>
                 <p className="mt-0.5 truncate text-xs text-slate-400">
-                  {host.hostname ? host.hostname : `${meta.label} — No PTR hostname`}
+                  {customName ? (
+                    <span className="font-mono">
+                      {host.ip}
+                      {host.hostname ? ` · ${host.hostname}` : ''}
+                    </span>
+                  ) : host.hostname ? (
+                    host.hostname
+                  ) : (
+                    `${meta.label} — No PTR hostname`
+                  )}
                 </p>
               </div>
             </div>
@@ -237,6 +270,122 @@ export function HostDetailsDrawer({ host, onClose }: HostDetailsDrawerProps) {
 
           {/* Scrollable Body */}
           <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-5 py-4 space-y-6">
+            {/* Section 0: Editable Device Annotations */}
+            <section
+              aria-labelledby="section-annotations"
+              className="rounded-xl border border-cyan-500/25 bg-slate-900/75 p-3.5 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-300">
+                  <PencilLine className="h-3.5 w-3.5 text-cyan-400" />
+                  <h3 id="section-annotations">Device Annotations</h3>
+                </div>
+                {categoryInfo?.isOverridden && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateAnnotation(host.ip, { categoryOverride: undefined })
+                    }
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-400 hover:bg-slate-800 hover:text-cyan-300 cursor-pointer"
+                    title="Revert category to automatic classification"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Reset Category</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-2.5">
+                {/* Custom Name */}
+                <div>
+                  <label
+                    htmlFor="annotation-custom-name"
+                    className="mb-1 block text-[11px] font-medium text-slate-400"
+                  >
+                    Custom Name
+                  </label>
+                  <input
+                    id="annotation-custom-name"
+                    type="text"
+                    value={annotation?.customName ?? ''}
+                    onChange={(e) =>
+                      onUpdateAnnotation(host.ip, { customName: e.target.value })
+                    }
+                    placeholder="e.g., Aruba Switch - Core"
+                    className="h-8.5 w-full rounded-lg border border-slate-700/90 bg-slate-950/90 px-3 text-xs text-slate-100 placeholder:text-slate-600 focus:border-cyan-500/70 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
+                  />
+                </div>
+
+                {/* Device Category Dropdown */}
+                {categoryInfo && (
+                  <div>
+                    <div className="mb-1 flex items-center justify-between">
+                      <label
+                        htmlFor="annotation-category"
+                        className="text-[11px] font-medium text-slate-400"
+                      >
+                        Device Category
+                      </label>
+                      <span className="text-[10px] text-slate-500">
+                        Auto: {categoryInfo.autoCategory.shortLabel}
+                      </span>
+                    </div>
+                    <select
+                      id="annotation-category"
+                      aria-label="Device Category"
+                      value={getOverrideValueForCategory(categoryInfo.category)}
+                      onChange={(e) => {
+                        const selectedVal = e.target.value;
+                        const autoVal = getOverrideValueForCategory(
+                          categoryInfo.autoCategory
+                        );
+                        onUpdateAnnotation(host.ip, {
+                          categoryOverride:
+                            selectedVal === autoVal ? undefined : selectedVal,
+                        });
+                      }}
+                      className="h-8.5 w-full rounded-lg border border-slate-700/90 bg-slate-950/90 px-2.5 text-xs text-slate-100 focus:border-cyan-500/70 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 cursor-pointer"
+                    >
+                      {categoryOptions.map((cat) => {
+                        const val = getOverrideValueForCategory(cat);
+                        const isAuto = cat.key === categoryInfo.autoCategory.key;
+                        return (
+                          <option
+                            key={cat.key}
+                            value={val}
+                            className="bg-slate-900 text-slate-100"
+                          >
+                            {cat.label}
+                            {isAuto ? ' (Auto)' : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                )}
+
+                {/* Notes / Location */}
+                <div>
+                  <label
+                    htmlFor="annotation-notes"
+                    className="mb-1 block text-[11px] font-medium text-slate-400"
+                  >
+                    Notes / Location
+                  </label>
+                  <textarea
+                    id="annotation-notes"
+                    rows={3}
+                    value={annotation?.notes ?? ''}
+                    onChange={(e) =>
+                      onUpdateAnnotation(host.ip, { notes: e.target.value })
+                    }
+                    placeholder="e.g., Upstairs IT closet next to north side public bathroom"
+                    className="w-full resize-y rounded-lg border border-slate-700/90 bg-slate-950/90 px-3 py-2 text-xs leading-relaxed text-slate-100 placeholder:text-slate-600 focus:border-cyan-500/70 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
+                  />
+                </div>
+              </div>
+            </section>
+
             {/* Section 1: Host Overview */}
             <section aria-labelledby="section-overview">
               <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">

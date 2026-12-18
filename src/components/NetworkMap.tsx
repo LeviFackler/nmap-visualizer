@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -12,10 +12,16 @@ import {
   type Edge,
   type Node,
   type NodeMouseHandler,
+  type OnNodeDrag,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import type { ParsedNmapScan } from '../utils/nmapParser';
-import { classifyHost, type GroupingMode } from '../utils/hostClassifier';
+import {
+  classifyHostWithOverride,
+  type CategoryMeta,
+  type GroupingMode,
+} from '../utils/hostClassifier';
+import type { HostAnnotationsMap } from '../utils/annotations';
 import {
   buildTopologyGraph,
   getSubnetLabel,
@@ -46,11 +52,13 @@ export interface NetworkMapExportHandle {
 
 interface NetworkMapProps {
   scan: ParsedNmapScan;
+  annotations: HostAnnotationsMap;
   layoutMode: LayoutMode;
   groupingMode: GroupingMode;
   densityMode: DensityMode;
   collapsedGroupIds: ReadonlySet<string>;
   onToggleGroupCollapse: (groupId: string) => void;
+  onRecategorizeHost: (hostIp: string, category: CategoryMeta) => void;
   searchQuery: string;
   selectedHostId: string | null;
   onSelectHost: (hostId: string | null) => void;
@@ -59,18 +67,22 @@ interface NetworkMapProps {
 
 function NetworkMapInner({
   scan,
+  annotations,
   layoutMode,
   groupingMode,
   densityMode,
   collapsedGroupIds,
   onToggleGroupCollapse,
+  onRecategorizeHost,
   searchQuery,
   selectedHostId,
   onSelectHost,
   exportHandleRef,
 }: NetworkMapProps) {
-  const { fitView, getNodes } = useReactFlow();
+  const { fitView, getNodes, getNode } = useReactFlow();
   const containerRef = useRef<HTMLDivElement>(null);
+  const [dropTargetGroupId, setDropTargetGroupId] = useState<string | null>(null);
+  const dropTargetRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!exportHandleRef) return;
@@ -83,7 +95,16 @@ function NetworkMapInner({
     };
   }, [exportHandleRef, getNodes]);
 
-  // Compute base graph layout whenever scan, layoutMode, groupingMode, densityMode, or collapsed state changes
+  // Serialize ONLY categoryOverrides so typing customName/notes does NOT trigger full layout/fitView resets
+  const categoryOverrideSignature = useMemo(() => {
+    return Object.entries(annotations)
+      .filter(([, a]) => Boolean(a.categoryOverride))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([ip, a]) => `${ip}=${a.categoryOverride}`)
+      .join('|');
+  }, [annotations]);
+
+  // Compute base graph layout whenever scan, layout/grouping/density, collapsed groups, or category overrides change
   const baseGraph = useMemo(
     () =>
       buildTopologyGraph(scan, {
@@ -91,37 +112,56 @@ function NetworkMapInner({
         groupingMode,
         densityMode,
         collapsedGroupIds,
+        annotations,
       }),
-    [scan, layoutMode, groupingMode, densityMode, collapsedGroupIds]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [scan, layoutMode, groupingMode, densityMode, collapsedGroupIds, categoryOverrideSignature]
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState<TopologyNode>(baseGraph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(baseGraph.edges);
 
-  // Attach collapse handlers cleanly when baseGraph rebuilds, then fit view
+  // Track which major view change requires fitView (scan, layoutMode, groupingMode, densityMode, collapsedGroupIds)
+  const prevFitKeyRef = useRef<string>('');
+  const fitKey = `${scan.metadata.startStr ?? ''}|${scan.hosts.length}|${layoutMode}|${groupingMode}|${densityMode}|${Array.from(collapsedGroupIds).sort().join(',')}`;
+
   useEffect(() => {
-    const withCallbacks = baseGraph.nodes.map((node) => {
+    const withLiveAnnotations = baseGraph.nodes.map((node) => {
       if (node.type === 'groupNode') {
         return {
           ...node,
           data: {
             ...node.data,
+            isDropTarget: node.id === dropTargetRef.current,
             onToggleCollapse: onToggleGroupCollapse,
+          },
+        };
+      }
+      if (node.type === 'hostNode') {
+        return {
+          ...node,
+          data: {
+            ...node.data,
+            annotation: annotations[node.data.host.ip],
           },
         };
       }
       return node;
     });
 
-    setNodes(withCallbacks);
+    setNodes(withLiveAnnotations);
     setEdges(baseGraph.edges);
-    const timer = window.setTimeout(() => {
-      fitView({ padding: 0.16, duration: 300 });
-    }, 35);
-    return () => window.clearTimeout(timer);
-  }, [baseGraph, onToggleGroupCollapse, setNodes, setEdges, fitView]);
 
-  // Apply search filtering / highlighting and selected state without resetting dragged positions
+    if (prevFitKeyRef.current !== fitKey) {
+      prevFitKeyRef.current = fitKey;
+      const timer = window.setTimeout(() => {
+        fitView({ padding: 0.16, duration: 300 });
+      }, 35);
+      return () => window.clearTimeout(timer);
+    }
+  }, [baseGraph, fitKey, onToggleGroupCollapse, setNodes, setEdges, fitView]);
+
+  // Apply live annotations (customName/notes), search filtering, selected host, and drop target glow in-place
   useEffect(() => {
     const hasQuery = searchQuery.trim().length > 0;
     const matchedNodeIds = new Set<string>();
@@ -129,11 +169,12 @@ function NetworkMapInner({
 
     if (hasQuery) {
       for (const host of scan.hosts) {
-        if (matchHostQuery(host, searchQuery).matches) {
+        const ann = annotations[host.ip];
+        if (matchHostQuery(host, searchQuery, ann).matches) {
           matchedNodeIds.add(host.id);
           if (groupingMode !== 'flat') {
             const subnet = getSubnetLabel(host.ip);
-            const cat = classifyHost(host, groupingMode);
+            const cat = classifyHostWithOverride(host, groupingMode, ann).category;
             const gid = `group-${subnet}-${cat.key}`;
             groupMatchCounts.set(gid, (groupMatchCounts.get(gid) ?? 0) + 1);
             matchedNodeIds.add(gid);
@@ -146,11 +187,13 @@ function NetworkMapInner({
       prevNodes.map((node) => {
         if (node.type === 'hostNode') {
           const host = node.data.host;
-          const result = matchHostQuery(host, searchQuery);
+          const ann = annotations[host.ip];
+          const result = matchHostQuery(host, searchQuery, ann);
           return {
             ...node,
             data: {
               ...node.data,
+              annotation: ann,
               isSelected: host.id === selectedHostId,
               isDimmed: hasQuery && !result.matches,
               isHighlighted: hasQuery && result.matches,
@@ -166,6 +209,7 @@ function NetworkMapInner({
             data: {
               ...node.data,
               isDimmed: hasQuery && matchCount === 0,
+              isDropTarget: node.id === dropTargetGroupId,
               matchingCount: hasQuery ? matchCount : undefined,
               onToggleCollapse: onToggleGroupCollapse,
             },
@@ -222,7 +266,110 @@ function NetworkMapInner({
         };
       })
     );
-  }, [scan.hosts, groupingMode, searchQuery, selectedHostId, onToggleGroupCollapse, setNodes, setEdges]);
+  }, [
+    scan.hosts,
+    annotations,
+    groupingMode,
+    searchQuery,
+    selectedHostId,
+    dropTargetGroupId,
+    onToggleGroupCollapse,
+    setNodes,
+    setEdges,
+  ]);
+
+  // Hit-test a dragged host node against all other Category Group Containers
+  const findDropTargetGroup = useCallback(
+    (draggedNode: TopologyNode): Node<GroupNodeData, 'groupNode'> | null => {
+      if (draggedNode.type !== 'hostNode' || groupingMode === 'flat') {
+        return null;
+      }
+
+      const parentNode = draggedNode.parentId ? getNode(draggedNode.parentId) : undefined;
+      const absX = (parentNode?.position.x ?? 0) + draggedNode.position.x;
+      const absY = (parentNode?.position.y ?? 0) + draggedNode.position.y;
+      const nodeW = draggedNode.measured?.width ?? draggedNode.width ?? 206;
+      const nodeH = draggedNode.measured?.height ?? draggedNode.height ?? 46;
+      const centerX = absX + nodeW / 2;
+      const centerY = absY + nodeH / 2;
+
+      const allNodes = getNodes() as TopologyNode[];
+      let bestOverlapGroup: Node<GroupNodeData, 'groupNode'> | null = null;
+      let bestOverlapArea = 0;
+
+      for (const candidate of allNodes) {
+        if (candidate.type !== 'groupNode') continue;
+        if (candidate.id === draggedNode.parentId) continue;
+
+        const gx = candidate.position.x;
+        const gy = candidate.position.y;
+        const gw =
+          candidate.measured?.width ??
+          candidate.width ??
+          (typeof candidate.style?.width === 'number' ? candidate.style.width : 284);
+        const gh =
+          candidate.measured?.height ??
+          candidate.height ??
+          (typeof candidate.style?.height === 'number' ? candidate.style.height : 72);
+
+        // Priority 1: center of dragged card is inside the target container
+        if (centerX >= gx && centerX <= gx + gw && centerY >= gy && centerY <= gy + gh) {
+          return candidate;
+        }
+
+        // Priority 2: generous bounding-box overlap for quick drops onto compact/collapsed groups
+        const overlapX = Math.max(0, Math.min(absX + nodeW, gx + gw) - Math.max(absX, gx));
+        const overlapY = Math.max(0, Math.min(absY + nodeH, gy + gh) - Math.max(absY, gy));
+        const area = overlapX * overlapY;
+        if (area > bestOverlapArea) {
+          bestOverlapArea = area;
+          bestOverlapGroup = candidate;
+        }
+      }
+
+      return bestOverlapArea > 0 ? bestOverlapGroup : null;
+    },
+    [groupingMode, getNode, getNodes]
+  );
+
+  const handleNodeDrag: OnNodeDrag<TopologyNode> = useCallback(
+    (_event, node) => {
+      if (node.type !== 'hostNode' || groupingMode === 'flat') return;
+      const target = findDropTargetGroup(node);
+      const nextTargetId = target?.id ?? null;
+      if (dropTargetRef.current !== nextTargetId) {
+        dropTargetRef.current = nextTargetId;
+        setDropTargetGroupId(nextTargetId);
+      }
+    },
+    [groupingMode, findDropTargetGroup]
+  );
+
+  const handleNodeDragStop: OnNodeDrag<TopologyNode> = useCallback(
+    (_event, node) => {
+      if (node.type !== 'hostNode' || groupingMode === 'flat') return;
+
+      const target = findDropTargetGroup(node);
+      dropTargetRef.current = null;
+      setDropTargetGroupId(null);
+
+      if (target) {
+        onRecategorizeHost(node.data.host.ip, target.data.category);
+        return;
+      }
+
+      // Snap host neatly back into its grid slot if dropped outside any other group container
+      const originalNode = baseGraph.nodes.find((n) => n.id === node.id);
+      if (originalNode) {
+        setNodes((prev) =>
+          prev.map((n) =>
+            n.id === node.id ? { ...n, position: { ...originalNode.position } } : n
+          )
+        );
+      }
+    },
+    [groupingMode, findDropTargetGroup, onRecategorizeHost, baseGraph.nodes, setNodes]
+  );
 
   const handleNodeClick: NodeMouseHandler<TopologyNode> = (_event, node) => {
     if (node.type === 'hostNode') {
@@ -238,6 +385,8 @@ function NetworkMapInner({
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeClick={handleNodeClick}
+        onNodeDrag={handleNodeDrag}
+        onNodeDragStop={handleNodeDragStop}
         nodeTypes={nodeTypes}
         fitView
         fitViewOptions={{ padding: 0.16 }}
@@ -300,7 +449,7 @@ function NetworkMapInner({
           </span>
           <span className="hidden md:inline text-slate-600">|</span>
           <span className="hidden md:inline text-slate-400">
-            Click any host to inspect details · Collapse groups from headers
+            Click a host to edit notes · Drag hosts between groups to recategorize
           </span>
         </div>
 

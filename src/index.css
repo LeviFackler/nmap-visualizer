@@ -371,3 +371,14 @@
 .export-print-mode .nmap-group-toggle {
   display: none !important;
 }
+
+.export-print-mode .nmap-note-badge {
+  background-color: #fffbeb !important;
+  border-color: #fcd34d !important;
+  color: #b45309 !important;
+}
+
+/* Keep actively dragged host cards floating above every group container */
+.react-flow__node.dragging {
+  z-index: 1000 !important;
+}
