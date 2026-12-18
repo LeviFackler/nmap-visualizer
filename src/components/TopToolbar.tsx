@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   ChevronDown,
+  FolderOpen,
   GitFork,
   Layers,
   LayoutGrid,
@@ -39,8 +40,15 @@ interface TopToolbarProps {
   isExporting: boolean;
   hasUnsavedChanges: boolean;
   onSaveProject: () => void;
+  isFolderSyncSupported: boolean;
+  activeFolderName?: string;
+  onOpenFolder: () => void;
   exportTheme: ExportTheme;
   onExportThemeChange: (theme: ExportTheme) => void;
+  onlyHostsWithNotes: boolean;
+  onOnlyHostsWithNotesChange: (checked: boolean) => void;
+  savePdfToFolder: boolean;
+  onSavePdfToFolderChange: (checked: boolean) => void;
   onExportPng: () => void;
   onExportPdf: () => void;
 }
@@ -65,8 +73,15 @@ export function TopToolbar({
   isExporting,
   hasUnsavedChanges,
   onSaveProject,
+  isFolderSyncSupported,
+  activeFolderName,
+  onOpenFolder,
   exportTheme,
   onExportThemeChange,
+  onlyHostsWithNotes,
+  onOnlyHostsWithNotesChange,
+  savePdfToFolder,
+  onSavePdfToFolderChange,
   onExportPng,
   onExportPdf,
 }: TopToolbarProps) {
@@ -284,9 +299,13 @@ export function TopToolbar({
               type="button"
               onClick={onSaveProject}
               title={
-                hasUnsavedChanges
-                  ? 'Save Project (.nmapviz.json) — Unsaved changes'
-                  : 'Save Project (.nmapviz.json)'
+                activeFolderName
+                  ? hasUnsavedChanges
+                    ? `Save directly into ${activeFolderName}/ — Unsaved changes`
+                    : `Save directly into ${activeFolderName}/`
+                  : hasUnsavedChanges
+                    ? 'Save Project (.nmapviz.json) — Unsaved changes'
+                    : 'Save Project (.nmapviz.json)'
               }
               className={[
                 'relative flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer',
@@ -312,10 +331,48 @@ export function TopToolbar({
               isExporting={isExporting}
               exportTheme={exportTheme}
               onExportThemeChange={onExportThemeChange}
+              onlyHostsWithNotes={onlyHostsWithNotes}
+              onOnlyHostsWithNotesChange={onOnlyHostsWithNotesChange}
+              activeFolderName={activeFolderName}
+              savePdfToFolder={savePdfToFolder}
+              onSavePdfToFolderChange={onSavePdfToFolderChange}
               onExportPng={onExportPng}
               onExportPdf={onExportPdf}
             />
           </>
+        )}
+
+        {/* Open Scan Folder (File System Access API with graceful unsupported fallback) */}
+        {isFolderSyncSupported ? (
+          <button
+            type="button"
+            onClick={onOpenFolder}
+            title={
+              activeFolderName
+                ? `Active folder: ${activeFolderName} (click to switch folder)`
+                : 'Open a local or network-shared scan folder for direct side-by-side saving'
+            }
+            className={[
+              'flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer',
+              activeFolderName
+                ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-200 hover:border-emerald-400/70 hover:bg-emerald-500/20'
+                : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-500/60 hover:bg-slate-800 hover:text-cyan-200',
+            ].join(' ')}
+          >
+            <FolderOpen className="h-3.5 w-3.5 text-cyan-400" />
+            <span>{activeFolderName ? 'Switch Folder' : 'Open Scan Folder'}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled
+            title="Folder sync requires Chrome, Edge, or Brave"
+            aria-label="Open Folder (requires Chrome, Edge, or Brave)"
+            className="flex h-9 cursor-not-allowed items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-800 bg-slate-900/50 px-3 text-xs font-medium text-slate-500"
+          >
+            <FolderOpen className="h-3.5 w-3.5 text-slate-600" />
+            <span>Open Folder</span>
+          </button>
         )}
 
         <input

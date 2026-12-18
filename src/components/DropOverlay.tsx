@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, Copy, FileCode2, Shield, Sparkles, UploadCloud } from 'lucide-react';
+import { Check, Copy, FileCode2, FolderOpen, Shield, Sparkles, UploadCloud } from 'lucide-react';
 
 interface DropOverlayProps {
   visible: boolean;
@@ -30,6 +30,8 @@ interface EmptyStateProps {
   onFileSelected: (file: File) => void;
   onLoadSample: () => void;
   onLoadEnterpriseSample: () => void;
+  isFolderSyncSupported: boolean;
+  onOpenFolder: () => void;
 }
 
 const EXAMPLE_CMD = 'nmap -sS -sV -O -sC --traceroute -oX scan.xml 192.168.1.0/24';
@@ -38,6 +40,8 @@ export function EmptyCanvasState({
   onFileSelected,
   onLoadSample,
   onLoadEnterpriseSample,
+  isFolderSyncSupported,
+  onOpenFolder,
 }: EmptyStateProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
@@ -115,6 +119,16 @@ export function EmptyCanvasState({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isFolderSyncSupported && (
+              <button
+                type="button"
+                onClick={onOpenFolder}
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-800/90 px-3 py-2 text-xs font-semibold text-slate-100 transition-colors hover:border-cyan-500/60 hover:text-cyan-200 cursor-pointer"
+              >
+                <FolderOpen className="h-3.5 w-3.5 text-cyan-400" />
+                <span>Open Scan Folder</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onLoadSample}

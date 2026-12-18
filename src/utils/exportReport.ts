@@ -13,10 +13,25 @@ import { getSubnetLabel } from './graphLayout';
 
 export type ExportTheme = 'print' | 'dark';
 
+export interface PdfExportOptions {
+  groupingMode?: GroupingMode;
+  annotations?: HostAnnotationsMap;
+  onlyHostsWithNotes?: boolean;
+  customFilename?: string;
+  saveBlob?: (blob: Blob, filename: string) => Promise<boolean>;
+}
+
 export interface CapturedMapImage {
   dataUrl: string;
   width: number;
   height: number;
+}
+
+export interface DocumentationEntry {
+  ip: string;
+  deviceName: string;
+  categoryLabel: string;
+  notes: string;
 }
 
 const EXCLUDED_CLASSES = [
@@ -85,19 +100,31 @@ export function formatHostOpenPortsSummary(host: NmapHost): string {
     .join(', ');
 }
 
-export function buildHostInventoryRows(
+function sortHostsByCategoryAndIp(
   hosts: NmapHost[],
-  groupingMode: GroupingMode = 'role',
-  annotations: HostAnnotationsMap = {}
-): string[][] {
+  groupingMode: GroupingMode,
+  annotations: HostAnnotationsMap
+) {
   const decorated = hosts.map((host) => {
     const ann = annotations[host.ip];
     if (groupingMode === 'flat') {
       const subnet = getSubnetLabel(host.ip);
-      return { host, ann, sortOrder: 0, categoryLabel: subnet };
+      return {
+        host,
+        ann,
+        sortOrder: 0,
+        categoryLabel: subnet,
+        fullCategoryLabel: subnet,
+      };
     }
     const cat = classifyHostWithOverride(host, groupingMode, ann).category;
-    return { host, ann, sortOrder: cat.order, categoryLabel: cat.shortLabel };
+    return {
+      host,
+      ann,
+      sortOrder: cat.order,
+      categoryLabel: cat.shortLabel,
+      fullCategoryLabel: cat.label,
+    };
   });
 
   decorated.sort((a, b) => {
@@ -107,7 +134,22 @@ export function buildHostInventoryRows(
     return compareIpStrings(a.host.ip, b.host.ip);
   });
 
-  return decorated.map(({ host, ann, categoryLabel }) => {
+  return decorated;
+}
+
+/**
+ * Builds rows for Appendix A: Host Inventory.
+ * Keeps long notes out of the main inventory table so Open Ports & Services stays roomy,
+ * showing a clean "Documented" indicator when notes or custom documentation exist.
+ */
+export function buildHostInventoryRows(
+  hosts: NmapHost[],
+  groupingMode: GroupingMode = 'role',
+  annotations: HostAnnotationsMap = {}
+): string[][] {
+  const sorted = sortHostsByCategoryAndIp(hosts, groupingMode, annotations);
+
+  return sorted.map(({ host, ann, categoryLabel }) => {
     const ipCell = host.ipv4 && host.ipv6 ? `${host.ipv4}\n${host.ipv6}` : host.ip;
     const customName = ann?.customName?.trim();
     let nameHostCell = host.hostname ?? '—';
@@ -132,7 +174,8 @@ export function buildHostInventoryRows(
       : 'Unknown / Not detected';
 
     const portsCell = formatHostOpenPortsSummary(host);
-    const notesCell = ann?.notes?.trim() || '—';
+    const hasNotes = Boolean(ann?.notes?.trim());
+    const docsCell = hasNotes ? 'Documented' : '—';
 
     return [
       categoryLabel,
@@ -141,9 +184,57 @@ export function buildHostInventoryRows(
       macVendorCell,
       osCell,
       portsCell,
-      notesCell,
+      docsCell,
     ];
   });
+}
+
+/**
+ * Counts hosts that have either a custom name or auditor notes entered.
+ */
+export function countDocumentedHosts(
+  hosts: NmapHost[],
+  annotations: HostAnnotationsMap
+): number {
+  return hosts.filter((h) => {
+    const ann = annotations[h.ip];
+    return Boolean(ann?.customName?.trim() || ann?.notes?.trim());
+  }).length;
+}
+
+/**
+ * Builds sorted entries for Appendix B: Device Documentation & Auditor Notes.
+ * Preserves line breaks inside multi-line notes without truncation.
+ */
+export function buildDocumentationEntries(
+  hosts: NmapHost[],
+  groupingMode: GroupingMode = 'role',
+  annotations: HostAnnotationsMap = {},
+  onlyHostsWithNotes = true
+): DocumentationEntry[] {
+  const sorted = sortHostsByCategoryAndIp(hosts, groupingMode, annotations);
+  const entries: DocumentationEntry[] = [];
+
+  for (const { host, ann, fullCategoryLabel } of sorted) {
+    const rawNotes = ann?.notes?.replace(/\r\n/g, '\n').trim() ?? '';
+    const customName = ann?.customName?.trim() ?? '';
+
+    const shouldInclude = onlyHostsWithNotes
+      ? rawNotes.length > 0
+      : rawNotes.length > 0 || customName.length > 0;
+
+    if (!shouldInclude) continue;
+
+    const deviceName = customName || host.hostname || 'Unresolved Host';
+    entries.push({
+      ip: host.ip,
+      deviceName,
+      categoryLabel: fullCategoryLabel,
+      notes: rawNotes || '—',
+    });
+  }
+
+  return entries;
 }
 
 function nextTwoFrames(): Promise<void> {
@@ -155,8 +246,6 @@ function nextTwoFrames(): Promise<void> {
 }
 
 function ensureMeasuredTopLevelNodes(nodes: Node[]): Node[] {
-  // Top-level nodes (subnet hubs, group containers, standalone hosts/hops) have absolute positions.
-  // Child nodes with `parentId` have positions relative to their parent and sit strictly inside it.
   const topLevel = nodes.filter((n) => !n.parentId);
   const source = topLevel.length > 0 ? topLevel : nodes;
 
@@ -195,7 +284,6 @@ export async function captureTopologyToPng(
   const imageWidth = Math.max(1200, Math.ceil(bounds.width + pad * 2));
   const imageHeight = Math.max(680, Math.ceil(bounds.height + pad * 2));
 
-  // Keep canvas area safe on very large topologies (50-200+ hosts) while staying sharp
   const area = imageWidth * imageHeight;
   let pixelRatio = desiredPixelRatio;
   if (area > 6_000_000) {
@@ -283,11 +371,15 @@ export async function exportAuditPdf(
   scan: ParsedNmapScan,
   scanLabel: string | undefined,
   theme: ExportTheme,
-  groupingMode: GroupingMode = 'role',
-  annotations: HostAnnotationsMap = {}
+  options: PdfExportOptions = {}
 ): Promise<string> {
+  const groupingMode = options.groupingMode ?? 'role';
+  const annotations = options.annotations ?? {};
+  const onlyHostsWithNotes = options.onlyHostsWithNotes ?? true;
+
   const captured = await captureTopologyToPng(containerEl, nodes, theme, 2.5);
-  const filename = buildExportFilename(scan.metadata.startStr, 'pdf');
+  const filename =
+    options.customFilename?.trim() || buildExportFilename(scan.metadata.startStr, 'pdf');
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -300,6 +392,8 @@ export async function exportAuditPdf(
   const pageHeight = doc.internal.pageSize.getHeight(); // 595.28 pt
   const marginX = 36;
   const isPrint = theme === 'print';
+  const scopeText = scanLabel || 'Nmap XML Scan';
+  const timestampText = scan.metadata.startStr || 'Timestamp not recorded';
 
   // ==================== PAGE 1: NETWORK TOPOLOGY ====================
   if (!isPrint) {
@@ -307,18 +401,15 @@ export async function exportAuditPdf(
     doc.rect(0, 0, pageWidth, pageHeight, 'F');
   }
 
-  // Header band
   const headerY = 26;
   const headerH = 62;
   doc.setFillColor(isPrint ? 248 : 15, isPrint ? 250 : 23, isPrint ? 252 : 42);
   doc.setDrawColor(isPrint ? 226 : 30, isPrint ? 232 : 41, isPrint ? 240 : 59);
   doc.roundedRect(marginX, headerY, pageWidth - marginX * 2, headerH, 6, 6, 'FD');
 
-  // Accent bar on left of header
   doc.setFillColor(isPrint ? 2 : 34, isPrint ? 132 : 211, isPrint ? 199 : 238);
   doc.rect(marginX, headerY + 10, 4, headerH - 20, 'F');
 
-  // Title & Scope metadata
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
   doc.setTextColor(isPrint ? 15 : 241, isPrint ? 23 : 245, isPrint ? 42 : 249);
@@ -327,8 +418,6 @@ export async function exportAuditPdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(isPrint ? 71 : 148, isPrint ? 85 : 163, isPrint ? 105 : 184);
-  const scopeText = scanLabel || 'Nmap XML Scan';
-  const timestampText = scan.metadata.startStr || 'Timestamp not recorded';
   doc.text(
     `Scope / Source: ${scopeText}  ·  Grouping: ${getGroupingLabel(groupingMode)}`,
     marginX + 16,
@@ -336,7 +425,6 @@ export async function exportAuditPdf(
   );
   doc.text(`Scan Timestamp: ${timestampText}`, marginX + 16, headerY + 52);
 
-  // Right-side summary stat pills
   const statW = 94;
   const statH = 42;
   const statY = headerY + 10;
@@ -472,13 +560,13 @@ export async function exportAuditPdf(
     cursorX += doc.getTextWidth(item.label) + 16;
   }
 
-  // ==================== PAGE 2+: HOST INVENTORY APPENDIX ====================
+  // ==================== APPENDIX A: HOST INVENTORY ====================
   doc.addPage('a4', 'landscape');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
   doc.setTextColor(15, 23, 42);
-  doc.text('Host Inventory Appendix', marginX, 40);
+  doc.text('Appendix A: Host Inventory', marginX, 40);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
@@ -511,8 +599,8 @@ export async function exportAuditPdf(
     theme: 'grid',
     styles: {
       font: 'helvetica',
-      fontSize: 7.8,
-      cellPadding: 4.5,
+      fontSize: 8,
+      cellPadding: 5,
       textColor: [15, 23, 42],
       lineColor: [226, 232, 240],
       lineWidth: 0.5,
@@ -523,23 +611,150 @@ export async function exportAuditPdf(
       fillColor: [15, 23, 42],
       textColor: [248, 250, 252],
       fontStyle: 'bold',
-      fontSize: 8,
+      fontSize: 8.2,
     },
     alternateRowStyles: {
       fillColor: [248, 250, 252],
     },
     columnStyles: {
       0: { cellWidth: 74, fontStyle: 'bold', textColor: [30, 41, 59] },
-      1: { cellWidth: 96, font: 'courier', fontStyle: 'bold', fontSize: 7.5 },
-      2: { cellWidth: 112 },
-      3: { cellWidth: 108 },
-      4: { cellWidth: 112 },
-      5: { cellWidth: 146, font: 'courier', fontSize: 7.4 },
-      6: { cellWidth: 'auto' },
+      1: { cellWidth: 102, font: 'courier', fontStyle: 'bold', fontSize: 7.8 },
+      2: { cellWidth: 116 },
+      3: { cellWidth: 118 },
+      4: { cellWidth: 122 },
+      5: { cellWidth: 'auto', font: 'courier', fontSize: 7.6 },
+      6: { cellWidth: 64, halign: 'center' },
+    },
+    didParseCell: (hookData) => {
+      if (hookData.section === 'body' && hookData.column.index === 6) {
+        if (hookData.cell.raw === 'Documented') {
+          hookData.cell.styles.textColor = [4, 120, 87];
+          hookData.cell.styles.fontStyle = 'bold';
+        } else {
+          hookData.cell.styles.textColor = [148, 163, 184];
+        }
+      }
     },
   });
 
-  // Add consistent page footers across all pages
+  // ==================== APPENDIX B: DEVICE DOCUMENTATION & AUDITOR NOTES ====================
+  const docEntries = buildDocumentationEntries(
+    scan.hosts,
+    groupingMode,
+    annotations,
+    onlyHostsWithNotes
+  );
+
+  if (docEntries.length > 0) {
+    doc.addPage('a4', 'landscape');
+
+    const documentedTotal = countDocumentedHosts(scan.hosts, annotations);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.setTextColor(15, 23, 42);
+    doc.text('Appendix B: Device Documentation & Auditor Notes', marginX, 40);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+      'Asset identification, physical locations, and operational justification for discovered hosts',
+      marginX,
+      54
+    );
+
+    // Summary stat pill line below header
+    doc.setFillColor(240, 249, 255);
+    doc.setDrawColor(186, 230, 253);
+    doc.roundedRect(marginX, 64, pageWidth - marginX * 2, 24, 4, 4, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(3, 105, 161);
+    const filterNote = onlyHostsWithNotes
+      ? `Showing ${docEntries.length} ${docEntries.length === 1 ? 'host' : 'hosts'} with notes`
+      : `Showing ${docEntries.length} ${docEntries.length === 1 ? 'host' : 'hosts'} with custom name or notes`;
+    doc.text(
+      `Documented Hosts: ${documentedTotal} of ${scan.hosts.length} total hosts   ·   ${filterNote}`,
+      marginX + 10,
+      79
+    );
+
+    const docRows = docEntries.map((entry) => [
+      entry.ip,
+      `${entry.deviceName}\n${entry.categoryLabel}`,
+      entry.notes,
+    ]);
+
+    autoTable(doc, {
+      startY: 98,
+      margin: { left: marginX, right: marginX, bottom: 38 },
+      rowPageBreak: 'avoid',
+      head: [['IP Address', 'Device Name & Category', 'Documentation / Notes']],
+      body: docRows,
+      theme: 'grid',
+      styles: {
+        font: 'helvetica',
+        fontSize: 8.8,
+        cellPadding: 7,
+        textColor: [15, 23, 42],
+        lineColor: [226, 232, 240],
+        lineWidth: 0.5,
+        valign: 'top',
+        overflow: 'linebreak',
+      },
+      headStyles: {
+        fillColor: [15, 23, 42],
+        textColor: [248, 250, 252],
+        fontStyle: 'bold',
+        fontSize: 8.8,
+      },
+      alternateRowStyles: {
+        fillColor: [248, 250, 252],
+      },
+      columnStyles: {
+        0: { cellWidth: 112, font: 'courier', fontStyle: 'bold', fontSize: 8.8 },
+        1: { cellWidth: 196 },
+        2: { cellWidth: 'auto', fontSize: 8.8 },
+      },
+      willDrawCell: (hookData) => {
+        if (hookData.section === 'body' && hookData.column.index === 1) {
+          // Suppress autoTable's default text draw so didDrawCell renders styled lines without duplicate PDF text
+          hookData.cell.text = [];
+        }
+      },
+      didDrawCell: (hookData) => {
+        // Render Device Name in bold dark slate and Category underneath in muted slate
+        if (hookData.section === 'body' && hookData.column.index === 1) {
+          const entry = docEntries[hookData.row.index];
+          if (!entry) return;
+
+          const { x, y, width } = hookData.cell;
+          const padX = 7;
+          const padTop = 7;
+          const maxW = width - padX * 2;
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8.8);
+          doc.setTextColor(15, 23, 42);
+          const nameLines = doc.splitTextToSize(entry.deviceName, maxW) as string[];
+          let cursorY = y + padTop + 8;
+          for (const line of nameLines) {
+            doc.text(line, x + padX, cursorY);
+            cursorY += 11;
+          }
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.8);
+          doc.setTextColor(100, 116, 139);
+          doc.text(entry.categoryLabel, x + padX, cursorY + 1);
+        }
+      },
+    });
+  }
+
+  // ==================== CONSISTENT PAGE FOOTERS ====================
   const totalPages = doc.getNumberOfPages();
   const reportDate = formatScanDateForFilename(scan.metadata.startStr);
 
@@ -565,6 +780,14 @@ export async function exportAuditPdf(
       pageHeight - 12,
       { align: 'right' }
     );
+  }
+
+  if (options.saveBlob) {
+    const pdfBlob = doc.output('blob');
+    const savedDirectly = await options.saveBlob(pdfBlob, filename);
+    if (savedDirectly) {
+      return filename;
+    }
   }
 
   doc.save(filename);

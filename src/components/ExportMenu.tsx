@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Download,
   FileText,
+  FolderCheck,
   Image as ImageIcon,
   Loader2,
   Moon,
@@ -16,6 +17,11 @@ interface ExportMenuProps {
   isExporting: boolean;
   exportTheme: ExportTheme;
   onExportThemeChange: (theme: ExportTheme) => void;
+  onlyHostsWithNotes: boolean;
+  onOnlyHostsWithNotesChange: (checked: boolean) => void;
+  activeFolderName?: string;
+  savePdfToFolder: boolean;
+  onSavePdfToFolderChange: (checked: boolean) => void;
   onExportPng: () => void;
   onExportPdf: () => void;
 }
@@ -25,6 +31,11 @@ export function ExportMenu({
   isExporting,
   exportTheme,
   onExportThemeChange,
+  onlyHostsWithNotes,
+  onOnlyHostsWithNotesChange,
+  activeFolderName,
+  savePdfToFolder,
+  onSavePdfToFolderChange,
   onExportPng,
   onExportPdf,
 }: ExportMenuProps) {
@@ -197,10 +208,37 @@ export function ExportMenu({
                   Export as Audit PDF (Landscape)
                 </div>
                 <div className="text-[11px] text-slate-400">
-                  Topology map + host inventory appendix
+                  Topology map + Inventory + Auditor Notes
                 </div>
               </div>
             </button>
+
+            {/* PDF Appendix B Option */}
+            <label className="mt-1 flex items-center gap-2 rounded-lg border border-slate-800/90 bg-slate-950/60 px-2.5 py-2 text-[11px] text-slate-300 hover:border-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={onlyHostsWithNotes}
+                onChange={(e) => onOnlyHostsWithNotesChange(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 accent-cyan-400 cursor-pointer"
+              />
+              <span>Only include hosts with notes</span>
+            </label>
+
+            {/* Direct PDF Save to Open Folder Option */}
+            {activeFolderName && (
+              <label className="mt-1 flex items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-2 text-[11px] text-emerald-200 hover:border-emerald-500/45 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={savePdfToFolder}
+                  onChange={(e) => onSavePdfToFolderChange(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-emerald-600 bg-slate-900 accent-emerald-400 cursor-pointer"
+                />
+                <FolderCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span className="truncate">
+                  Save PDF into <strong className="font-mono">{activeFolderName}/</strong>
+                </span>
+              </label>
+            )}
           </div>
         </div>
       )}
